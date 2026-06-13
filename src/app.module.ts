@@ -1,12 +1,20 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { CommonModule } from './common/common.module';
 import { joiValidationSchema } from './config/joi.validation';
-
+import { UsuarioModule } from './usuario/usuario.module';
+import { EventoModule } from './evento/evento.module';
+import { ReservaModule } from './reserva/reserva.module';
+import { BullModule } from '@nestjs/bullmq';
 
 @Module({
   imports: [
+    BullModule.forRoot({
+      connection: {
+        host: 'localhost',
+        port: 6379,
+      },
+    }),
     ConfigModule.forRoot({
       validationSchema: joiValidationSchema,
     }),
@@ -22,7 +30,11 @@ import { joiValidationSchema } from './config/joi.validation';
       synchronize: true,
     }),
 
-    CommonModule,
+    UsuarioModule,
+
+    EventoModule,
+
+    ReservaModule,
   ],
   controllers: [],
   providers: [],
