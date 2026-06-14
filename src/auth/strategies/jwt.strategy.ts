@@ -1,19 +1,22 @@
 import { PassportStrategy } from "@nestjs/passport";
 import { ExtractJwt, Strategy } from "passport-jwt";
-import { Usuario } from "../entities/usuario.entity";
-import { JwtPayload } from "../interfaces/jwt.interface";
+
 import { InjectRepository } from "@nestjs/typeorm";
 import { Repository } from "typeorm";
 import { ConfigService } from "@nestjs/config";
 import { Injectable, UnauthorizedException } from "@nestjs/common";
 import { passportJwtSecret } from "jwks-rsa";
+import { UsuarioService } from "../../usuario/usuario.service";
+import { JwtPayload } from "../interfaces/jwt.interface";
+import { Usuario } from "../../usuario/entities/usuario.entity";
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(
-    @InjectRepository(Usuario)
-    private readonly userRepository: Repository<Usuario>,
+    private readonly usuarioService: UsuarioService,
     configService: ConfigService,
+    @InjectRepository(Usuario)
+    private usuarioRepository: Repository<Usuario>,
   ) {
     super({
      //!Solo utilizando jwt para autenticar
@@ -40,9 +43,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     // console.log('Payload recibido en JwtStrategy:', payload);
 
      const { id, tokenVersion } = payload;
-     const user = await this.userRepository.findOne({
+     const user = await this.usuarioRepository.findOne({
        where: { id },
-       select: ['id', 'email', 'tokenVersion'],
+       select: { id: true, email: true, isActive: true, tokenVersion: true },
      });
 
      if(user?.isActive === false){
@@ -53,7 +56,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
        throw new UnauthorizedException('Token not valid');
      }
 
-     return user
+     return {
+      ...user,
+      require2FA: payload.require2FA,
+     }
 
 
      //!Utilizando Auth0 para autenticar

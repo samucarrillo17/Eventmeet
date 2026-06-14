@@ -11,13 +11,11 @@ export class EventoService {
   constructor(
     @InjectRepository(Evento)
     private readonly eventoRepository: Repository<Evento>,
-    @InjectRepository(Usuario)
-    private readonly usuarioRepository: Repository<Usuario>,
   ) {}
   async create(createEventoDto: CreateEventoDto, usuario: Usuario) {
     try {
       const evento = this.eventoRepository.create(createEventoDto);
-      evento.organizer = usuario;
+      evento.organizer = usuario
       evento.availableSeats = evento.capacity;
       await this.eventoRepository.save(evento);
       return evento;
@@ -26,12 +24,32 @@ export class EventoService {
     }
   }
 
-  findAll() {
-    return `This action returns all evento`;
+  findAll(idUsuario: string) {
+    try{
+      const eventoBuilder = this.eventoRepository.createQueryBuilder('evento');
+      eventoBuilder.leftJoinAndSelect('evento.organizer', 'usuario');
+      eventoBuilder.where('usuario.id = :id', { id: idUsuario });
+      return eventoBuilder.getMany();
+    }catch(err){
+      console.log(err)
+    }
   }
 
-  findOne(id: number) {
-    return `This action returns a #${id} evento`;
+  findOne(term: string, idUsuario: string) {
+    try{
+      const eventoBuilder = this.eventoRepository.createQueryBuilder('evento');
+      eventoBuilder.leftJoinAndSelect('evento.organizer', 'usuario');
+      eventoBuilder.where('usuario.id = :id', { id: idUsuario });
+      eventoBuilder.andWhere('evento.title = :title OR evento.description = :description', 
+        { 
+          title: `%${term}%`, 
+          description: `%${term}%` 
+        });
+
+      return eventoBuilder.getMany();
+    }catch(err){
+      console.log(err)
+    }
   }
 
   update(id: number, updateEventoDto: UpdateEventoDto) {

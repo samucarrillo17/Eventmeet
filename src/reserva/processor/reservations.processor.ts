@@ -8,7 +8,7 @@ import { Evento } from '../../evento/entities/evento.entity';
 import { Resend } from 'resend';
 import { EmailService } from '../email/email.service';
 
-@Processor('reservations') // debe coincidir con el nombre de la cola
+@Processor('reservations')
 export class ReservationsProcessor extends WorkerHost {
   constructor(
     @InjectRepository(Reserva)
@@ -33,17 +33,17 @@ export class ReservationsProcessor extends WorkerHost {
 
     await job.updateProgress(33);
     await this.reserveSeats(availableSeats, seatsCount, eventId);
-    console.log(`Asientos reservados`);
+    console.log(`Asientos reservados`)
 
     await job.updateProgress(66);
-    await this.emailService.sendReservationConfirmation(userEmail, eventTitle,seatsCount);
-    console.log(`Correo de confirmación enviado a ${userEmail}`);
+    await this.emailService.sendReservationConfirmation(userEmail, eventTitle,seatsCount)
+    console.log(`Correo de confirmación enviado a ${userEmail}`)
 
     await job.updateProgress(100);
     await this.reservationRepository.update(reservationId, {
       status: 'CONFIRMED',
     });
-    console.log(`Reserva ${reservationId} confirmada`);
+    console.log(`Reserva ${reservationId} confirmada`)
 
     return { success: true };
   }

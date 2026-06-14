@@ -11,4 +11,5 @@ export class CreateUsuarioDto {
   @MinLength(6)
   @MaxLength(50)
   password!: string;
+
 }

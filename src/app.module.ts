@@ -6,6 +6,7 @@ import { UsuarioModule } from './usuario/usuario.module';
 import { EventoModule } from './evento/evento.module';
 import { ReservaModule } from './reserva/reserva.module';
 import { BullModule } from '@nestjs/bullmq';
+import { AuthModule } from './auth/auth.module';
 
 @Module({
   imports: [
@@ -35,6 +36,8 @@ import { BullModule } from '@nestjs/bullmq';
     EventoModule,
 
     ReservaModule,
+
+    AuthModule,
   ],
   controllers: [],
   providers: [],

@@ -8,9 +8,11 @@ import { UsuarioModule } from '../usuario/usuario.module';
 import { BullModule } from '@nestjs/bullmq';
 import { ReservationsProcessor } from './processor/reservations.processor';
 import { EmailService } from './email/email.service';
+import { PassportModule } from '@nestjs/passport';
 
 @Module({
   imports: [
+    PassportModule.register({ defaultStrategy: 'jwt' }),
     TypeOrmModule.forFeature([Reserva]),
     UsuarioModule,
     EventoModule,

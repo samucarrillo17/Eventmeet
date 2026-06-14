@@ -13,14 +13,20 @@ export class Usuario {
   @Column({ unique: true })
   email!: string;
 
-  @Column({default: true})
+  @Column({ default: true })
   isActive!: boolean;
 
-  @Column({select: false})
+  @Column({ select: false })
   password!: string;
 
-  @Column({default:1,select: false})
-  tokenVersion!: number
+  @Column({ default: 1, select: false })
+  tokenVersion!: number;
+
+  @Column({ select: false, default: '' })
+  twoFactorSecret!: string;
+
+  @Column({ select: false, default: false })
+  isTwoFactorEnabled!: boolean;
 
   // Relación: Eventos que este usuario ha organizado
   @OneToMany(() => Evento, (evento) => evento.organizer)

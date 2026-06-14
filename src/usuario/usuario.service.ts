@@ -1,36 +1,30 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { CreateUsuarioDto } from './dto/create-usuario.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Usuario } from './entities/usuario.entity';
 import { Repository } from 'typeorm';
-import { JwtService } from '@nestjs/jwt';
-import { JwtPayload } from './interfaces/jwt.interface';
-import { LoginUserDto } from './dto/login-user.dto';
 import { UpdateUsuarioDto } from './dto/update-usuario.dto';
 import * as bcrypt from 'bcrypt';
-
+import { AuthService } from '../auth/auth.service';
+import { FindUserOptions } from '../auth/interfaces/FindUserOptions.interface';
 
 @Injectable()
 export class UsuarioService {
   constructor(
     @InjectRepository(Usuario)
     private userRepository: Repository<Usuario>,
-    private readonly jwtService: JwtService,
   ) {}
 
   async create(createUsuarioDto: CreateUsuarioDto) {
     try {
-      const usuario = this.userRepository.create(createUsuarioDto);
-      await this.userRepository.save(usuario);
-      const { password, ...result } = usuario;
-      return {
-        ...result,
-        password: await bcrypt.hash(password, 10),
-        token: this.getJwtToken({
-          id: usuario.id,
-          tokenVersion: usuario.tokenVersion,
-        }),
-      };
+      const hashpassword = await bcrypt.hash(createUsuarioDto.password, 10);
+      const usuarioInstancia = this.userRepository.create({
+        ...createUsuarioDto,
+        password: hashpassword,
+      });
+      const usuarioBD = await this.userRepository.save(usuarioInstancia);
+
+      return usuarioBD;
     } catch (err) {
       console.log(err);
       throw new Error('Error al crear el usuario');
@@ -55,32 +49,13 @@ export class UsuarioService {
 
   //   return user;
   // }
-
-  async login(loginDto: LoginUserDto) {
-    const usuario = await this.userRepository.findOne({
-      where: {
-        email: loginDto.email,
-        password: loginDto.password,
-      },
-    });
-    if (!usuario) {
-      throw new Error('Credenciales inválidas');
-    }
-    return {
-      ...usuario,
-      token: this.getJwtToken({
-        id: usuario.id,
-        tokenVersion: usuario.tokenVersion,
-      }),
-    };
-  }
-
   async update(usuario: Usuario, updateUsuarioDto: UpdateUsuarioDto) {
-    const { email, ...update } = updateUsuarioDto
-    let newTokenVersion = usuario.tokenVersion
+    const { email, ...update } = updateUsuarioDto;
+    const {tokenVersion, ...result} = usuario;
+    let newTokenVersion = usuario.tokenVersion;
 
-    if(update.password){
-      newTokenVersion = usuario.tokenVersion + 1
+    if (update.password) {
+      newTokenVersion = usuario.tokenVersion + 1;
 
       update.password = await bcrypt.hash(update.password, 10);
 
@@ -88,22 +63,46 @@ export class UsuarioService {
         ...update,
         tokenVersion: newTokenVersion,
       });
-        
     }
 
     return {
-      ...usuario,
+      ...result,
       ...update,
-      token: this.getJwtToken({
-        id: usuario.id,
-        tokenVersion: newTokenVersion,
-      }),
     };
-
   }
 
-  private getJwtToken(payload: JwtPayload) {
-    const token = this.jwtService.sign(payload);
-    return token;
+  async findUserByEmail(email: string, options?: FindUserOptions) {
+    const query = this.userRepository
+      .createQueryBuilder('user')
+      .where('user.email = :email', { email });
+
+
+    // 🛡️ Si piden la contraseña, la agregamos dinámicamente
+    if (options?.includePassword) {
+      query.addSelect('user.password');
+    }
+
+    // 🔑 Si necesitas los secretos del 2FA o el tokenVersion para auditorías
+    if (options?.includeSecrets) {
+      query.addSelect(['user.twoFactorSecret', 'user.tokenVersion', 'user.isTwoFactorEnabled']);
+    }
+
+    return await query.getOne();
+  }
+
+  async update2FASettings(
+    userId: string,
+    data: { twoFactorSecret?: string; isTwoFactorEnabled?: boolean },
+  ) {
+    const usuario = await this.userRepository.preload({
+      id: userId,
+      ...data,
+    });
+
+    if (!usuario) {
+      throw new NotFoundException('Usuario no encontrado');
+    }
+
+    return await this.userRepository.save(usuario);
   }
 }
