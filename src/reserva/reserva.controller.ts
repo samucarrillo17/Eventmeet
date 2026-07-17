@@ -20,13 +20,20 @@ import { Verified2FAGuard } from '../auth/Guards/verified-2fa.guard';
 export class ReservaController {
   constructor(private readonly reservaService: ReservaService) {}
 
-  @Post()
+  @Post(':eventId')
   @UseGuards(AuthGuard(), Verified2FAGuard)
   create(
+    @Param('eventId') eventId: string,
     @Body() createReservaDto: CreateReservaDto,
     @GetUser() usuario: Usuario,
   ) {
-    return this.reservaService.create(createReservaDto, usuario);
+    return this.reservaService.create(createReservaDto, usuario, eventId);
+  }
+
+  @Patch(':id')
+  @UseGuards(AuthGuard(), Verified2FAGuard)
+  cancelarReserva(@Param('id') id: string, @GetUser() usuario: Usuario) {
+    return this.reservaService.cancelarReserva(id,usuario);
   }
 
   @Get()

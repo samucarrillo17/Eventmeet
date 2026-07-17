@@ -30,5 +30,5 @@ export class Reserva {
   @ManyToOne(() => Evento, (evento) => evento.reservations, {
     onDelete: 'CASCADE',
   })
-  event?: Evento;
+  event!: Evento;
 }

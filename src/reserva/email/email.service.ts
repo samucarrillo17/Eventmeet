@@ -27,4 +27,23 @@ export class EmailService {
 
     return data;
   }
+
+  async sendCancellationConfirmation(eventTitle: string, seatsCount: number) {
+    const { data, error } = await this.resend.emails.send({
+      from: 'Eventify <onboarding@resend.dev>',
+      to: 'samucarrillo016@gmail.com',
+      subject: '¡Tu reserva ha sido cancelada! 🎉',
+      html: `
+        <h2>Reserva cancelada</h2>
+        <p>Has cancelado tu reserva para el evento <strong>${eventTitle}</strong>.</p>
+        <p>Mucha suerte.Ten buen dia 👌</p>
+      `,
+    });
+
+    if (error) {
+      throw new Error(`Error enviando email: ${error.message}`);
+    }
+
+    return data;
+  }
 }

@@ -23,9 +23,9 @@ export class ReservaService {
     private readonly eventoRepository: Repository<Evento>,
     @InjectQueue('reservations') private reservationsQueue: Queue,
   ) {}
-  async create(createReservaDto: CreateReservaDto, usuario: Usuario) {
+  async create(createReservaDto: CreateReservaDto, usuario: Usuario, eventId: string) {
     try {
-      const { eventId, seatsCount } = createReservaDto;
+      const { seatsCount } = createReservaDto;
 
       //Validaciones de existencia del evento y disponibilidad de asientos
       const evento = await this.eventoRepository.findOneBy({ id: eventId });
@@ -99,5 +99,51 @@ export class ReservaService {
 
   remove(id: number) {
     return `This action removes a #${id} reserva`;
+  }
+
+  async cancelarReserva(id: string, usuario: Usuario) {
+   const reserva = await this.reservaRepository.findOne({
+     where: {
+       id: id,
+       status: 'CONFIRMED',
+       user: {id: usuario.id},
+     },
+     relations: ['event'], 
+   });
+
+    if (!reserva) {
+      throw new NotFoundException(`Reserva con ID ${id} no encontrada`);
+    }
+
+    const findEvent = await this.eventoRepository.findOneBy({
+      id: reserva.event.id,
+    });
+
+    if (!findEvent) {
+      throw new NotFoundException(`Evento con ID ${reserva.event!.id} no encontrado`);
+    }
+
+    
+
+    await this.reservationsQueue.add(
+      'process-cancellation',
+      {
+        reservationId: reserva.id,
+        eventId: reserva.event!.id,
+        seatsCount: reserva.seatsCount,
+        availableSeats: findEvent.availableSeats,
+        eventTitle: findEvent.title,
+      },
+      {
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 1000 },
+        removeOnComplete: true,
+        removeOnFail: false,
+      },
+    );
+    
+
+
+    return `Rerseva cancelada con éxito`;
   }
 }

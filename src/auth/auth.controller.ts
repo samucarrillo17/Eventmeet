@@ -6,6 +6,7 @@ import { AuthGuard } from '@nestjs/passport';
 import { Usuario } from '../usuario/entities/usuario.entity';
 import { GetUser } from './decorator/get-user.decorator';
 import { TwoFactorCodeDto } from './dto/2faCode.dto';
+import { Verified2FAGuard } from './Guards/verified-2fa.guard';
 
 @Controller('auth')
 export class AuthController {
@@ -38,4 +39,11 @@ export class AuthController {
   authenticate2FA(@Body() twoFactorCodeDto: TwoFactorCodeDto, @GetUser() usuario: Usuario) {
     return this.authService.authenticate2FA(usuario, twoFactorCodeDto);
   }
+
+  @Post('logout')
+  @UseGuards(AuthGuard(),Verified2FAGuard)
+  logout(@GetUser() usuario: Usuario) {
+    return this.authService.logout(usuario);
+  }
+
 }

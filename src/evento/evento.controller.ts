@@ -43,8 +43,8 @@ export class EventoController {
 
   @Patch(':id')
   @UseGuards(AuthGuard(), Verified2FAGuard)
-  update(@Param('id') id: string, @Body() updateEventoDto: UpdateEventoDto) {
-    return this.eventoService.update(+id, updateEventoDto);
+  update(@Param('id') id: string, @Body() updateEventoDto: UpdateEventoDto, @GetUser('id') usuario: Usuario) {
+    return this.eventoService.update(id, updateEventoDto, usuario);
   }
 
   @Delete(':id')

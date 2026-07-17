@@ -51,7 +51,7 @@ export class AuthService {
 
     if (existingUser.isTwoFactorEnabled) {
         return {
-          requiere2FA: true,
+          message: 'Requiere la validacion de 2FA',
           token: this.getJwtToken({
             id: existingUser.id,
             email: existingUser.email,
@@ -61,8 +61,10 @@ export class AuthService {
         }
     }
 
+    const {password:_,tokenVersion,isTwoFactorEnabled,twoFactorSecret,isActive,...result} = existingUser;
+
     return {
-      ...existingUser,
+      ...result,
       token: this.getJwtToken({
         id: existingUser.id,
         email: existingUser.email,
@@ -158,8 +160,14 @@ export class AuthService {
         id: usuario.id,
         email: usuario.email,
         tokenVersion: usuario.tokenVersion,
-        require2FA: false,
       }),
+    }
+  }
+
+  async logout(usuario: Usuario) {
+    await this.usuarioService.updateLogout(usuario);
+    return {
+      message: 'Sesión cerrada con éxito',
     }
   }
 

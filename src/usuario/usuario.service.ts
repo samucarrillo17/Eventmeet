@@ -52,10 +52,10 @@ export class UsuarioService {
   async update(usuario: Usuario, updateUsuarioDto: UpdateUsuarioDto) {
     const { email, ...update } = updateUsuarioDto;
     const {tokenVersion, ...result} = usuario;
-    let newTokenVersion = usuario.tokenVersion;
+    let newTokenVersion = tokenVersion;
 
     if (update.password) {
-      newTokenVersion = usuario.tokenVersion + 1;
+      newTokenVersion = tokenVersion + 1;
 
       update.password = await bcrypt.hash(update.password, 10);
 
@@ -104,5 +104,11 @@ export class UsuarioService {
     }
 
     return await this.userRepository.save(usuario);
+  }
+
+  async updateLogout(usuario: Usuario) {
+    await this.userRepository.update(usuario.id, {
+      tokenVersion: usuario.tokenVersion + 1,
+    });
   }
 }

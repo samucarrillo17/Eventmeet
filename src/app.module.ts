@@ -7,6 +7,7 @@ import { EventoModule } from './evento/evento.module';
 import { ReservaModule } from './reserva/reserva.module';
 import { BullModule } from '@nestjs/bullmq';
 import { AuthModule } from './auth/auth.module';
+import { FilesModule } from './files/files.module';
 
 @Module({
   imports: [
@@ -38,6 +39,8 @@ import { AuthModule } from './auth/auth.module';
     ReservaModule,
 
     AuthModule,
+
+    FilesModule,
   ],
   controllers: [],
   providers: [],

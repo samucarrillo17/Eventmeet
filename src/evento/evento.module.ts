@@ -5,11 +5,12 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { Evento } from './entities/evento.entity';
 import { UsuarioModule } from '../usuario/usuario.module';
 import { PassportModule } from '@nestjs/passport';
+import { EventoImagenes } from './entities/evento-imagenes.entity';
 
 @Module({
   imports: [
     PassportModule.register({ defaultStrategy: 'jwt' }),
-    TypeOrmModule.forFeature([Evento]), 
+    TypeOrmModule.forFeature([Evento,EventoImagenes]), 
     UsuarioModule
   ],
   controllers: [EventoController],

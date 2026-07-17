@@ -7,6 +7,4 @@ export class CreateReservaDto {
   @IsNotEmpty()
   seatsCount!: number;
 
-  @IsNotEmpty()
-  eventId!: string;
 }

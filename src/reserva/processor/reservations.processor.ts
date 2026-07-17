@@ -24,6 +24,8 @@ export class ReservationsProcessor extends WorkerHost {
     switch (job.name) {
       case 'process-reservation':
         return await this.handleReservation(job);
+      case 'process-cancellation':
+        return await this.handleCancellation(job);
     }
   }
 
@@ -48,17 +50,48 @@ export class ReservationsProcessor extends WorkerHost {
     return { success: true };
   }
 
+  private async handleCancellation(job: Job) {
+    const { reservationId, eventId, seatsCount, availableSeats, eventTitle } =
+      job.data;
+
+    await job.updateProgress(33);
+    await this.cancelSeats(availableSeats, seatsCount, eventId);
+    console.log(`Asientos cancelados`)
+
+    await job.updateProgress(66);
+    await this.emailService.sendCancellationConfirmation(eventTitle,seatsCount)
+    console.log(`Correo de cancelación enviado a ${eventTitle}`)
+
+    await job.updateProgress(100);
+    await this.reservationRepository.update(reservationId, {
+      status: 'CANCELLED',
+    });
+    console.log(`Reserva ${reservationId} cancelada`)
+
+    return { success: true };
+  }
+
   private async reserveSeats(
     availableSeats: number,
     seatsCount: number,
     eventId: string,
   ) {
-    // Actualizamos el número de asientos disponibles en el evento y creamos la reserva y la guardamos en la base de datos
+
     const availableSeatsEvent = (availableSeats -= seatsCount);
     await this.eventoRepository.update(eventId, {
       availableSeats: availableSeatsEvent,
     });
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+
+  private async cancelSeats(
+    availableSeats: number,
+    seatsCount: number,
+    eventId: string,
+  ) {
+    const availableSeatsEvent = (availableSeats += seatsCount);
+    await this.eventoRepository.update(eventId, {
+      availableSeats: availableSeatsEvent,
+    });
   }
 
   
