@@ -29,10 +29,15 @@ export class EventoController {
     return this.eventoService.create(createEventoDto, usuario);
   }
 
+  @Get()
+  findAll() {
+    return this.eventoService.findAll();
+  }
+
   @Get('mis-eventos')
   @UseGuards(AuthGuard(), Verified2FAGuard)
-  findAll(@GetUser('id') idUsuario: string) {
-    return this.eventoService.findAll(idUsuario);
+  findMyEvents(@GetUser('id') idUsuario: string) {
+    return this.eventoService.findMyEvents(idUsuario);
   }
 
   @Get(':term')

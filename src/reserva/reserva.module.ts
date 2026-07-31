@@ -9,6 +9,7 @@ import { BullModule } from '@nestjs/bullmq';
 import { ReservationsProcessor } from './processor/reservations.processor';
 import { EmailService } from './email/email.service';
 import { PassportModule } from '@nestjs/passport';
+import { RedisModule } from '../redis/redis.module';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { PassportModule } from '@nestjs/passport';
     BullModule.registerQueue({
       name: 'reservations',
     }),
+    RedisModule,
   ],
   controllers: [ReservaController],
   providers: [ReservaService, ReservationsProcessor, EmailService],

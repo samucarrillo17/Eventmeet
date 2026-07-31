@@ -111,4 +111,18 @@ export class UsuarioService {
       tokenVersion: usuario.tokenVersion + 1,
     });
   }
+
+  async findUserByName(name: string) {
+   try {  
+     const query = this.userRepository
+      .createQueryBuilder('user')
+      .leftJoinAndSelect('user.organizedEvents', 'eventos')
+      .where('user.name = :name', { name })
+      .getOne();
+
+    return query;
+  }catch(err){
+    console.log(err);
+  }
+}
 }

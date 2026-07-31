@@ -13,6 +13,8 @@ import { Repository } from 'typeorm';
 import { Evento } from '../evento/entities/evento.entity';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
+import { DECREMENT_CUPO_SCRIPT } from '../redis/scripts/decrement-cupo.lua';
+import { RedisService } from '../redis/redis.service';
 
 @Injectable()
 export class ReservaService {
@@ -22,28 +24,48 @@ export class ReservaService {
     @InjectRepository(Evento)
     private readonly eventoRepository: Repository<Evento>,
     @InjectQueue('reservations') private reservationsQueue: Queue,
+    private readonly redisService: RedisService,
   ) {}
   async create(createReservaDto: CreateReservaDto, usuario: Usuario, eventId: string) {
     try {
       const { seatsCount } = createReservaDto;
+      const key = `event:${eventId}`;
+      let existiKey = await this.redisService.client.exists(key);
 
-      //Validaciones de existencia del evento y disponibilidad de asientos
-      const evento = await this.eventoRepository.findOneBy({ id: eventId });
-      if (!evento) {
-        throw new NotFoundException(`Evento con ID ${eventId} no encontrado`);
+      if (!existiKey) {
+        const eventoDB = await this.eventoRepository.findOneBy({ id: eventId });
+        if (!eventoDB) {
+          throw new NotFoundException(`Evento con ID ${eventId} no encontrado`);
+        }
+
+        // Inicializamos Redis para que el Script de Lua tenga qué restar
+        await this.redisService.client.hset(key, {
+          eventoId: eventoDB.id,
+          cuposDisponibles: eventoDB.availableSeats,
+        });
       }
 
-      if (evento.availableSeats < seatsCount) {
-        throw new BadRequestException(
-          `No hay suficientes asientos libres. Quedan ${evento.availableSeats} y solicitaste ${seatsCount}`,
-        );
+      const resultado = await this.redisService.client.eval(
+        DECREMENT_CUPO_SCRIPT,
+        1,
+        key,
+        seatsCount.toString(),
+      );
+
+      if (resultado === -2) {
+        throw new NotFoundException('Evento no encontrado en cache');
       }
-      //Si pasa las validaciones necesarias para crear la reserva, metemos ese job en la cola de procesamiento
+
+      if (resultado === -1) {
+        throw new BadRequestException('No hay cupos disponibles');
+      }
+
+      
       const nuevaReserva = this.reservaRepository.create({
         user: usuario,
-        event: evento,
+        event: {id: eventId} as Evento,
         seatsCount: seatsCount,
-        status: 'PENDING', // Estado inicial de la reserva
+        status: 'PENDING',
       });
       await this.reservaRepository.save(nuevaReserva);
 
@@ -52,11 +74,10 @@ export class ReservaService {
         'process-reservation',
         {
           reservationId: nuevaReserva.id,
-          userEmail: nuevaReserva.user.email,
-          eventId: nuevaReserva.event!.id,
-          seatsCount: nuevaReserva.seatsCount,
-          availableSeats: nuevaReserva.event!.availableSeats,
-          eventTitle: nuevaReserva.event!.title,
+          userId: usuario.id,
+          userEmail: usuario.email,
+          eventId: eventId,
+          seatsCount: seatsCount,
         },
         {
           attempts: 3,
@@ -71,6 +92,7 @@ export class ReservaService {
           'Reserva realizada con éxito, te enviaremos un email de confirmación',
         reservaId: nuevaReserva.id,
       };
+
     } catch (err) {
       console.log(err);
       if (

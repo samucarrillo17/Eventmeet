@@ -8,6 +8,8 @@ import { ReservaModule } from './reserva/reserva.module';
 import { BullModule } from '@nestjs/bullmq';
 import { AuthModule } from './auth/auth.module';
 import { FilesModule } from './files/files.module';
+import { RedisModule } from './redis/redis.module';
+import { SeedModule } from './seed/seed.module';
 
 @Module({
   imports: [
@@ -41,6 +43,10 @@ import { FilesModule } from './files/files.module';
     AuthModule,
 
     FilesModule,
+
+    RedisModule,
+    RedisModule,
+    SeedModule,
   ],
   controllers: [],
   providers: [],

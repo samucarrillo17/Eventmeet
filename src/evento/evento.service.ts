@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, InternalServerErrorException, Logger, NotFoundException } from '@nestjs/common';
 import { CreateEventoDto } from './dto/create-evento.dto';
 import { UpdateEventoDto } from './dto/update-evento.dto';
 import { Usuario } from '../usuario/entities/usuario.entity';
@@ -7,16 +7,27 @@ import { Repository } from 'typeorm';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EventoImagenes } from './entities/evento-imagenes.entity';
 import { DataSource } from 'typeorm';
+import { CACHE_MANAGER } from '@nestjs/cache-manager';
+import type{ Cache } from 'cache-manager';
+import { RedisService } from '../redis/redis.service';
 
 @Injectable()
 export class EventoService {
+  private readonly logger = new Logger('EventoService')
+
   constructor(
     @InjectRepository(Evento)
     private readonly eventoRepository: Repository<Evento>,
 
     @InjectRepository(EventoImagenes)
     private readonly eventoImagenesRepository: Repository<EventoImagenes>,
+
     private readonly dataSource: DataSource,
+
+    @Inject(CACHE_MANAGER)
+    private readonly cacheManager: Cache,
+    private readonly redisService: RedisService,
+
   ) {}
   async create(createEventoDto: CreateEventoDto, usuario: Usuario) {
     try {
@@ -33,14 +44,25 @@ export class EventoService {
         availableSeats: createEventoDto.capacity,
       });
 
-      await this.eventoRepository.save(evento);
-      return evento;
+      const eventoGuardado = await this.eventoRepository.save(evento);
+      // Guardamos en cache el evento para utilizarse en el momento de inscribirse
+      const event = {
+        eventoId: eventoGuardado.id,
+        cuposDisponibles: eventoGuardado.availableSeats,
+      };
+      const key = `event:${event.eventoId}`;
+      await this.redisService.client.hset(key, {
+        eventoId: eventoGuardado.id,
+        cuposDisponibles: eventoGuardado.availableSeats,
+      });
+
+      return eventoGuardado;
     } catch (err) {
-      console.log(err);
+      this.handleDBException(err);
     }
   }
 
-  findAll(idUsuario: string) {
+  findMyEvents(idUsuario: string) {
     try {
       const eventoBuilder = this.eventoRepository.createQueryBuilder('evento');
       eventoBuilder.leftJoinAndSelect('evento.organizer', 'usuario');
@@ -68,6 +90,28 @@ export class EventoService {
     } catch (err) {
       console.log(err);
     }
+  }
+
+  async findAll() {
+    const key = 'event:all';
+    const eventosCache = await this.cacheManager.get(key);
+
+    if (eventosCache) {
+      return eventosCache;
+    }
+
+    const [eventos, total] = await this.eventoRepository
+      .createQueryBuilder('evento')
+      .leftJoinAndSelect('evento.organizer', 'usuario')
+      .addSelect(['usuario.id', 'usuario.name', 'usuario.email'])
+      .leftJoin('evento.imagenes', 'images')
+      .addSelect('images.url')
+      .where('evento.availableSeats > 0')
+      .orderBy('evento.date', 'DESC')
+      .getManyAndCount();
+
+    await this.cacheManager.set(key, eventos, 1000 * 60 * 10);
+    return { eventos, total };
   }
 
   async update(id: string, updateEventoDto: UpdateEventoDto, usuario: Usuario) {
@@ -105,10 +149,20 @@ export class EventoService {
       // Retornamos el resultado directo
       return await manager.save(evento);
     });
-  
   }
 
   remove(id: number) {
     return `This action removes a #${id} evento`;
+  }
+
+  private handleDBException(error: any): never {
+    //error 2305 es un error de violacion de restriccion de unicidad, es decir, que se esta intentando insertar un valor que ya existe en una columna que tiene una restriccion de unicidad
+    if (error.code === '23505') {
+      throw new BadRequestException(error.detail);
+    }
+    this.logger.error(error.message); // se le pasa el error.message para que se vea el error en los logs
+    throw new InternalServerErrorException(
+      'Unexpected error, check server logs',
+    );
   }
 }
