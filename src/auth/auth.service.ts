@@ -100,29 +100,9 @@ export class AuthService {
     usuario: Usuario,
     twoFactorCodeDto: TwoFactorCodeDto,
   ): Promise<MensajeDto> {
-    const { code } = twoFactorCodeDto;
-    const user = await this.usuarioService.findUserByEmail(usuario.email, {
-      includeSecrets: true,
-    });
+    const user = await this.obtenerUsuarioConSecreto2FA(usuario);
 
-    if (!user || !user.twoFactorSecret) {
-      throw new BadRequestException(
-        'No se ha iniciado el proceso de activación de 2FA para este usuario',
-      );
-    }
-
-    const result = await verify({
-      secret: user.twoFactorSecret,
-      token: code,
-    });
-
-    // Si la librería devuelve un objeto con .valid, usamos result.valid.
-    // Si devuelve directamente un booleano, usa solo "if (!result)"
-    if (!result.valid) {
-      throw new UnauthorizedException(
-        'El código de verificación es inválido o ya expiró',
-      );
-    }
+    await this.verificarCodigo2FA(user.twoFactorSecret, twoFactorCodeDto.code);
 
     // Si es válido, activamos el 2FA oficialmente en la base de datos
     await this.usuarioService.update2FASettings(usuario.id, {
@@ -134,31 +114,38 @@ export class AuthService {
     };
   }
 
+  async turnOff2FA(
+    usuario: Usuario,
+    twoFactorCodeDto: TwoFactorCodeDto,
+  ): Promise<MensajeDto> {
+    const user = await this.obtenerUsuarioConSecreto2FA(usuario);
+
+    if (!user.isTwoFactorEnabled) {
+      throw new BadRequestException(
+        'El 2FA no está activado para este usuario',
+      );
+    }
+
+    await this.verificarCodigo2FA(user.twoFactorSecret, twoFactorCodeDto.code);
+
+    // Apagamos el 2FA y borramos el secreto: reactivarlo exige un generate nuevo
+    await this.usuarioService.update2FASettings(usuario.id, {
+      isTwoFactorEnabled: false,
+      twoFactorSecret: '',
+    });
+
+    return {
+      message: 'Autenticación de dos factores (2FA) desactivada con éxito',
+    };
+  }
+
   async authenticate2FA(
     usuario: Usuario,
     twoFactorCodeDto: TwoFactorCodeDto,
   ): Promise<Autenticar2FADto> {
-    const { code } = twoFactorCodeDto;
-    const user = await this.usuarioService.findUserByEmail(usuario.email, {
-      includeSecrets: true,
-    });
+    const user = await this.obtenerUsuarioConSecreto2FA(usuario);
 
-    if (!user || !user.twoFactorSecret) {
-      throw new BadRequestException(
-        'No se ha iniciado el proceso de activación de 2FA para este usuario',
-      );
-    }
-
-    const result = await verify({
-      secret: user.twoFactorSecret,
-      token: code,
-    });
-
-    if (!result.valid) {
-      throw new UnauthorizedException(
-        'El código de verificación es inválido o ya expiró',
-      );
-    }
+    await this.verificarCodigo2FA(user.twoFactorSecret, twoFactorCodeDto.code);
 
     return {
       message: 'Autenticación de dos factores (2FA) confirmada con éxito',
@@ -180,6 +167,39 @@ export class AuthService {
     return {
       message: 'Sesión cerrada con éxito',
     };
+  }
+
+  /**
+   * Relee al usuario con sus secretos 2FA. El usuario que inyecta JwtStrategy
+   * no trae twoFactorSecret ni isTwoFactorEnabled, así que hay que ir a la BD.
+   */
+  private async obtenerUsuarioConSecreto2FA(
+    usuario: Usuario,
+  ): Promise<Usuario> {
+    const user = await this.usuarioService.findUserByEmail(usuario.email, {
+      includeSecrets: true,
+    });
+
+    if (!user || !user.twoFactorSecret) {
+      throw new BadRequestException(
+        'No se ha iniciado el proceso de activación de 2FA para este usuario',
+      );
+    }
+
+    return user;
+  }
+
+  private async verificarCodigo2FA(
+    secret: string,
+    code: string,
+  ): Promise<void> {
+    const result = await verify({ secret, token: code });
+
+    if (!result.valid) {
+      throw new UnauthorizedException(
+        'El código de verificación es inválido o ya expiró',
+      );
+    }
   }
 
   /**

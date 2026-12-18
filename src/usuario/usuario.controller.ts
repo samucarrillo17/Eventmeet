@@ -22,6 +22,7 @@ import { AuthGuard } from '@nestjs/passport';
 import { Verified2FAGuard } from '../auth/Guards/verified-2fa.guard';
 import { UsuarioPublicoDto } from './dto/usuario-publico.dto';
 import { UsuarioConEventosDto } from './dto/usuario-con-eventos.dto';
+import { Public } from '../auth/decorator/public.decorator';
 
 @ApiTags('Usuario')
 @Controller('usuario')
@@ -29,6 +30,7 @@ export class UsuarioController {
   constructor(private readonly usuarioService: UsuarioService) {}
 
   @Post()
+  @Public()
   @ApiOkResponse({ type: UsuarioPublicoDto })
   create(
     @Body() createUsuarioDto: CreateUsuarioDto,

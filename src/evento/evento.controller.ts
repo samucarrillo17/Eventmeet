@@ -22,6 +22,7 @@ import { Verified2FAGuard } from '../auth/Guards/verified-2fa.guard';
 import { EventoPublicoDto } from './dto/evento-publico.dto';
 import { EventosListadoDto } from './dto/eventos-listado.dto';
 import { MensajeDto } from './dto/mensaje.dto';
+import { Public } from '../auth/decorator/public.decorator';
 
 @ApiTags('Evento')
 @Controller('evento')
@@ -40,6 +41,7 @@ export class EventoController {
   }
 
   @Get()
+  @Public()
   @ApiOkResponse({ type: EventosListadoDto })
   findAll(): Promise<EventosListadoDto> {
     return this.eventoService.findAll();

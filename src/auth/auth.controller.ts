@@ -1,6 +1,5 @@
 import { Controller, Post, Body, UseGuards } from '@nestjs/common';
 import {
-  ApiBearerAuth,
   ApiExtraModels,
   ApiOkResponse,
   ApiTags,
@@ -9,9 +8,10 @@ import {
 import { AuthService } from './auth.service';
 import { LoginUserDto } from './dto/login-user.dto';
 import { RegisterUserDto } from './dto/register-user.dto';
-import { AuthGuard } from '@nestjs/passport';
 import { Usuario } from '../usuario/entities/usuario.entity';
 import { GetUser } from './decorator/get-user.decorator';
+import { Auth } from './decorator/auth.decorator';
+import { Public } from './decorator/public.decorator';
 import { TwoFactorCodeDto } from './dto/2faCode.dto';
 import { Verified2FAGuard } from './Guards/verified-2fa.guard';
 import { UsuarioAutenticadoDto } from './dto/usuario-autenticado.dto';
@@ -25,6 +25,7 @@ import { MensajeDto } from './dto/mensaje.dto';
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
+  @Public()
   @Post('register')
   @ApiOkResponse({ type: UsuarioAutenticadoDto })
   register(
@@ -34,6 +35,7 @@ export class AuthController {
   }
 
   /** Devuelve el usuario con token o, si tiene 2FA activo, el aviso para verificarlo. */
+  @Public()
   @Post('login')
   @ApiExtraModels(UsuarioAutenticadoDto, LoginRequiere2FADto)
   @ApiOkResponse({
@@ -51,16 +53,16 @@ export class AuthController {
   }
 
   @Post('2fa/generate')
-  @UseGuards(AuthGuard())
-  @ApiBearerAuth()
+  @Auth()
+  @UseGuards(Verified2FAGuard)
   @ApiOkResponse({ type: Generar2FADto })
   generate2FA(@GetUser() usuario: Usuario): Promise<Generar2FADto> {
     return this.authService.generate2FA(usuario);
   }
 
   @Post('2fa/turn-on')
-  @UseGuards(AuthGuard())
-  @ApiBearerAuth()
+  @Auth()
+  @UseGuards(Verified2FAGuard)
   @ApiOkResponse({ type: MensajeDto })
   turnOn2FA(
     @Body() twoFactorCodeDto: TwoFactorCodeDto,
@@ -69,9 +71,19 @@ export class AuthController {
     return this.authService.turnOn2FA(usuario, twoFactorCodeDto);
   }
 
+  @Post('2fa/turn-off')
+  @Auth()
+  @UseGuards(Verified2FAGuard)
+  @ApiOkResponse({ type: MensajeDto })
+  turnOff2FA(
+    @Body() twoFactorCodeDto: TwoFactorCodeDto,
+    @GetUser() usuario: Usuario,
+  ): Promise<MensajeDto> {
+    return this.authService.turnOff2FA(usuario, twoFactorCodeDto);
+  }
+
   @Post('2fa/authenticate')
-  @UseGuards(AuthGuard())
-  @ApiBearerAuth()
+  @Auth()
   @ApiOkResponse({ type: Autenticar2FADto })
   authenticate2FA(
     @Body() twoFactorCodeDto: TwoFactorCodeDto,
@@ -81,8 +93,8 @@ export class AuthController {
   }
 
   @Post('logout')
-  @UseGuards(AuthGuard(), Verified2FAGuard)
-  @ApiBearerAuth()
+  @Auth()
+  @UseGuards(Verified2FAGuard)
   @ApiOkResponse({ type: MensajeDto })
   logout(@GetUser() usuario: Usuario): Promise<MensajeDto> {
     return this.authService.logout(usuario);
