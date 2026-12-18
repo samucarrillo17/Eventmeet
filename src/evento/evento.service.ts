@@ -1,4 +1,11 @@
-import { BadRequestException, Inject, Injectable, InternalServerErrorException, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { CreateEventoDto } from './dto/create-evento.dto';
 import { UpdateEventoDto } from './dto/update-evento.dto';
 import { Usuario } from '../usuario/entities/usuario.entity';
@@ -8,12 +15,16 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { EventoImagenes } from './entities/evento-imagenes.entity';
 import { DataSource } from 'typeorm';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
-import type{ Cache } from 'cache-manager';
+import type { Cache } from 'cache-manager';
 import { RedisService } from '../redis/redis.service';
+import { EventoPublicoDto } from './dto/evento-publico.dto';
+import { EventosListadoDto } from './dto/eventos-listado.dto';
+import { OrganizadorEventoDto } from './dto/organizador-evento.dto';
+import { MensajeDto } from './dto/mensaje.dto';
 
 @Injectable()
 export class EventoService {
-  private readonly logger = new Logger('EventoService')
+  private readonly logger = new Logger('EventoService');
 
   constructor(
     @InjectRepository(Evento)
@@ -27,9 +38,12 @@ export class EventoService {
     @Inject(CACHE_MANAGER)
     private readonly cacheManager: Cache,
     private readonly redisService: RedisService,
-
   ) {}
-  async create(createEventoDto: CreateEventoDto, usuario: Usuario) {
+
+  async create(
+    createEventoDto: CreateEventoDto,
+    usuarioId: string,
+  ): Promise<EventoPublicoDto> {
     try {
       const { imagenes = [], ...res } = createEventoDto;
 
@@ -40,81 +54,84 @@ export class EventoService {
       const evento = this.eventoRepository.create({
         ...res,
         imagenes: imagenEntities,
-        organizer: usuario,
+        organizer: { id: usuarioId },
         availableSeats: createEventoDto.capacity,
       });
 
       const eventoGuardado = await this.eventoRepository.save(evento);
       // Guardamos en cache el evento para utilizarse en el momento de inscribirse
-      const event = {
-        eventoId: eventoGuardado.id,
-        cuposDisponibles: eventoGuardado.availableSeats,
-      };
-      const key = `event:${event.eventoId}`;
+      const key = `event:${eventoGuardado.id}`;
       await this.redisService.client.hset(key, {
         eventoId: eventoGuardado.id,
         cuposDisponibles: eventoGuardado.availableSeats,
       });
 
-      return eventoGuardado;
+      await this.cacheManager.del('event:all');
+
+      return await this.recargarDto(eventoGuardado.id);
     } catch (err) {
       this.handleDBException(err);
     }
   }
 
-  findMyEvents(idUsuario: string) {
-    try {
-      const eventoBuilder = this.eventoRepository.createQueryBuilder('evento');
-      eventoBuilder.leftJoinAndSelect('evento.organizer', 'usuario');
-      eventoBuilder.where('usuario.id = :id', { id: idUsuario });
-      return eventoBuilder.getMany();
-    } catch (err) {
-      console.log(err);
-    }
+  async findMyEvents(idUsuario: string): Promise<EventoPublicoDto[]> {
+    const eventoBuilder = this.eventoRepository.createQueryBuilder('evento');
+    eventoBuilder.leftJoinAndSelect('evento.organizer', 'usuario');
+    eventoBuilder.where('usuario.id = :id', { id: idUsuario });
+
+    const eventos = await eventoBuilder.getMany();
+
+    return eventos.map((evento) => this.aEventoDto(evento));
   }
 
-  findOne(term: string, idUsuario: string) {
-    try {
-      const eventoBuilder = this.eventoRepository.createQueryBuilder('evento');
-      eventoBuilder.leftJoinAndSelect('evento.organizer', 'usuario');
-      eventoBuilder.where('usuario.id = :id', { id: idUsuario });
-      eventoBuilder.andWhere(
-        'evento.title = :title OR evento.description = :description',
-        {
-          title: `%${term}%`,
-          description: `%${term}%`,
-        },
-      );
+  async findOne(term: string, idUsuario: string): Promise<EventoPublicoDto[]> {
+    const eventoBuilder = this.eventoRepository.createQueryBuilder('evento');
+    eventoBuilder.leftJoinAndSelect('evento.organizer', 'usuario');
+    eventoBuilder.where('usuario.id = :id', { id: idUsuario });
+    eventoBuilder.andWhere(
+      'evento.title = :title OR evento.description = :description',
+      {
+        title: `%${term}%`,
+        description: `%${term}%`,
+      },
+    );
 
-      return eventoBuilder.getMany();
-    } catch (err) {
-      console.log(err);
-    }
+    const eventos = await eventoBuilder.getMany();
+
+    return eventos.map((evento) => this.aEventoDto(evento));
   }
 
-  async findAll() {
+  async findAll(): Promise<EventosListadoDto> {
     const key = 'event:all';
-    const eventosCache = await this.cacheManager.get(key);
+    const eventosCache = await this.cacheManager.get<EventosListadoDto>(key);
 
     if (eventosCache) {
-      return eventosCache;
+      return this.rehidratarListado(eventosCache);
     }
 
     const [eventos, total] = await this.eventoRepository
       .createQueryBuilder('evento')
       .leftJoinAndSelect('evento.organizer', 'usuario')
       .addSelect(['usuario.id', 'usuario.name', 'usuario.email'])
-      .leftJoin('evento.imagenes', 'images')
-      .addSelect('images.url')
       .where('evento.availableSeats > 0')
       .orderBy('evento.date', 'DESC')
       .getManyAndCount();
 
-    await this.cacheManager.set(key, eventos, 1000 * 60 * 10);
-    return { eventos, total };
+    const listado: EventosListadoDto = {
+      eventos: eventos.map((evento) => this.aEventoDto(evento)),
+      total,
+    };
+
+    await this.cacheManager.set(key, listado, 1000 * 60 * 10);
+
+    return listado;
   }
 
-  async update(id: string, updateEventoDto: UpdateEventoDto, usuario: Usuario) {
+  async update(
+    id: string,
+    updateEventoDto: UpdateEventoDto,
+    usuarioId: string,
+  ): Promise<EventoPublicoDto> {
     const { imagenes, ...toUpdate } = updateEventoDto;
 
     // 1. Cargamos el evento con sus datos nuevos en memoria (Preload)
@@ -127,9 +144,9 @@ export class EventoService {
       throw new NotFoundException(`Evento con id ${id} no encontrado`);
 
     // 2. Abrimos la transacción automática
-    return await this.dataSource.transaction(async (manager) => {
+    const eventoGuardado = await this.dataSource.transaction(async (manager) => {
       if (imagenes) {
-        // 🚨 Borramos las imágenes viejas usando el 'manager' de la transacción
+        // ?? Borramos las imágenes viejas usando el 'manager' de la transacción
         await manager.delete(EventoImagenes, { evento: { id } });
 
         // Mapeamos las nuevas URLs creando las entidades correspondientes
@@ -143,16 +160,92 @@ export class EventoService {
         });
       }
 
-      evento.organizer = usuario;
+      evento.organizer = { id: usuarioId } as Usuario;
 
       // 3. Guardamos el evento y sus nuevas imágenes dentro de la transacción
       // Retornamos el resultado directo
       return await manager.save(evento);
     });
+
+    await this.cacheManager.del('event:all');
+
+    return await this.recargarDto(eventoGuardado.id);
   }
 
-  remove(id: number) {
-    return `This action removes a #${id} evento`;
+  /** Recarga el evento con organizador e imágenes completos para armar el DTO. */
+  private async recargarDto(id: string): Promise<EventoPublicoDto> {
+    const evento = await this.eventoRepository.findOne({
+      where: { id },
+      relations: { organizer: true, imagenes: true },
+    });
+
+    if (!evento) {
+      throw new NotFoundException(`Evento con id ${id} no encontrado`);
+    }
+
+    return this.aEventoDto(evento);
+  }
+
+  async remove(id: string): Promise<MensajeDto> {
+    // Soft delete: el evento deja de aparecer pero la fila se conserva.
+    const resultado = await this.eventoRepository.softDelete(id);
+
+    if (!resultado.affected) {
+      throw new NotFoundException(`Evento con id ${id} no encontrado`);
+    }
+
+    await this.cacheManager.del('event:all');
+    await this.redisService.client.del(`event:${id}`);
+
+    return { message: 'Evento eliminado con éxito' };
+  }
+
+  /** Forma única de responder con un evento: nunca se hace spread de la entidad. */
+  private aEventoDto(evento: Evento): EventoPublicoDto {
+    return {
+      id: evento.id,
+      title: evento.title,
+      description: evento.description,
+      date: this.aFecha(evento.date),
+      location: evento.location,
+      capacity: evento.capacity,
+      availableSeats: evento.availableSeats,
+      createdAt: this.aFecha(evento.createdAt),
+      tags: evento.tags,
+      slug: evento.slug,
+      imagenes: (evento.imagenes ?? []).map((imagen) => ({
+        id: imagen.id,
+        url: imagen.url,
+      })),
+      organizer: this.aOrganizadorDto(evento.organizer),
+    };
+  }
+
+  private aOrganizadorDto(usuario: Usuario): OrganizadorEventoDto {
+    return {
+      id: usuario.id,
+      name: usuario.name,
+      email: usuario.email,
+    };
+  }
+
+  /**
+   * La caché de Redis guarda JSON: las fechas vuelven como string, así que
+   * se reconstruyen al leer para que el DTO cumpla con su tipo.
+   */
+  private rehidratarListado(listado: EventosListadoDto): EventosListadoDto {
+    return {
+      total: listado.total,
+      eventos: listado.eventos.map((evento) => ({
+        ...evento,
+        date: this.aFecha(evento.date),
+        createdAt: this.aFecha(evento.createdAt),
+      })),
+    };
+  }
+
+  private aFecha(valor: Date | string): Date {
+    return valor instanceof Date ? valor : new Date(valor);
   }
 
   private handleDBException(error: any): never {

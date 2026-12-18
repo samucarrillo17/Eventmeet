@@ -26,7 +26,7 @@ export class SeedService {
     this.logger.log('🌱 Iniciando proceso de Seed masivo...');
 
     await this.limpiarTablas();
-    const usuariosGuardados = await this.crearUsuarios(50);
+    const usuariosGuardados = await this.crearUsuarios(10);
     this.logger.log(`✅ ${usuariosGuardados.length} usuarios creados.`);
 
     const eventosGuardados = await this.crearEventos(usuariosGuardados, 500);

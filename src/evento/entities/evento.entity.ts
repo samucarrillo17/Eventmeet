@@ -5,6 +5,7 @@ import {
   ManyToOne,
   OneToMany,
   CreateDateColumn,
+  DeleteDateColumn,
   BeforeInsert,
   BeforeUpdate,
 } from 'typeorm';
@@ -39,6 +40,10 @@ export class Evento {
 
   @CreateDateColumn()
   createdAt!: Date;
+
+  /** Soft delete: la fila se conserva y deja de aparecer en las consultas. */
+  @DeleteDateColumn()
+  deletedAt!: Date | null;
 
   @Column('text', {
     array: true,

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Resend } from 'resend';
+import type { CreateEmailResponseSuccess } from 'resend';
 
 @Injectable()
 export class EmailService {
@@ -9,7 +10,11 @@ export class EmailService {
     this.resend = new Resend(process.env.RESEND_API_KEY);
   }
 
-  async sendReservationConfirmation(email: string, eventTitle: string, seatsCount: number) {
+  async sendReservationConfirmation(
+    email: string,
+    eventTitle: string,
+    seatsCount: number,
+  ): Promise<CreateEmailResponseSuccess> {
     const { data, error } = await this.resend.emails.send({
       from: 'Eventify <onboarding@resend.dev>',
       to: 'samucarrillo016@gmail.com',
@@ -28,7 +33,10 @@ export class EmailService {
     return data;
   }
 
-  async sendCancellationConfirmation(eventTitle: string, seatsCount: number) {
+  async sendCancellationConfirmation(
+    eventTitle: string,
+    seatsCount: number,
+  ): Promise<CreateEmailResponseSuccess> {
     const { data, error } = await this.resend.emails.send({
       from: 'Eventify <onboarding@resend.dev>',
       to: 'samucarrillo016@gmail.com',

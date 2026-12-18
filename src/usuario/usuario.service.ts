@@ -1,21 +1,31 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { CreateUsuarioDto } from './dto/create-usuario.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Usuario } from './entities/usuario.entity';
 import { Repository } from 'typeorm';
 import { UpdateUsuarioDto } from './dto/update-usuario.dto';
 import * as bcrypt from 'bcrypt';
-import { AuthService } from '../auth/auth.service';
 import { FindUserOptions } from '../auth/interfaces/FindUserOptions.interface';
+import { UsuarioPublicoDto } from './dto/usuario-publico.dto';
+import { UsuarioConEventosDto } from './dto/usuario-con-eventos.dto';
+import { Evento } from '../evento/entities/evento.entity';
+import { EventoPublicoDto } from '../evento/dto/evento-publico.dto';
 
 @Injectable()
 export class UsuarioService {
+  private readonly logger = new Logger('UsuarioService');
+
   constructor(
     @InjectRepository(Usuario)
     private userRepository: Repository<Usuario>,
   ) {}
 
-  async create(createUsuarioDto: CreateUsuarioDto) {
+  async create(createUsuarioDto: CreateUsuarioDto): Promise<UsuarioPublicoDto> {
     try {
       const hashpassword = await bcrypt.hash(createUsuarioDto.password, 10);
       const usuarioInstancia = this.userRepository.create({
@@ -24,10 +34,10 @@ export class UsuarioService {
       });
       const usuarioBD = await this.userRepository.save(usuarioInstancia);
 
-      return usuarioBD;
+      return this.aUsuarioPublicoDto(usuarioBD);
     } catch (err) {
-      console.log(err);
-      throw new Error('Error al crear el usuario');
+      this.logger.error(err instanceof Error ? err.message : String(err));
+      throw new InternalServerErrorException('Error al crear el usuario');
     }
   }
 
@@ -49,33 +59,41 @@ export class UsuarioService {
 
   //   return user;
   // }
-  async update(usuario: Usuario, updateUsuarioDto: UpdateUsuarioDto) {
-    const { email, ...update } = updateUsuarioDto;
-    const {tokenVersion, ...result} = usuario;
-    let newTokenVersion = tokenVersion;
+  async update(
+    usuario: Usuario,
+    updateUsuarioDto: UpdateUsuarioDto,
+  ): Promise<UsuarioPublicoDto> {
+    const cambios: Partial<Usuario> = {};
 
-    if (update.password) {
-      newTokenVersion = tokenVersion + 1;
-
-      update.password = await bcrypt.hash(update.password, 10);
-
-      await this.userRepository.update(usuario.id, {
-        ...update,
-        tokenVersion: newTokenVersion,
-      });
+    if (updateUsuarioDto.name !== undefined) {
+      cambios.name = updateUsuarioDto.name;
     }
 
-    return {
-      ...result,
-      ...update,
-    };
+    if (updateUsuarioDto.password) {
+      cambios.password = await bcrypt.hash(updateUsuarioDto.password, 10);
+      cambios.tokenVersion = usuario.tokenVersion + 1;
+    }
+
+    if (Object.keys(cambios).length > 0) {
+      await this.userRepository.update(usuario.id, cambios);
+    }
+
+    const actualizado = await this.userRepository.findOneBy({ id: usuario.id });
+
+    if (!actualizado) {
+      throw new NotFoundException('Usuario no encontrado');
+    }
+
+    return this.aUsuarioPublicoDto(actualizado);
   }
 
-  async findUserByEmail(email: string, options?: FindUserOptions) {
+  async findUserByEmail(
+    email: string,
+    options?: FindUserOptions,
+  ): Promise<Usuario | null> {
     const query = this.userRepository
       .createQueryBuilder('user')
       .where('user.email = :email', { email });
-
 
     // 🛡️ Si piden la contraseña, la agregamos dinámicamente
     if (options?.includePassword) {
@@ -84,7 +102,11 @@ export class UsuarioService {
 
     // 🔑 Si necesitas los secretos del 2FA o el tokenVersion para auditorías
     if (options?.includeSecrets) {
-      query.addSelect(['user.twoFactorSecret', 'user.tokenVersion', 'user.isTwoFactorEnabled']);
+      query.addSelect([
+        'user.twoFactorSecret',
+        'user.tokenVersion',
+        'user.isTwoFactorEnabled',
+      ]);
     }
 
     return await query.getOne();
@@ -93,7 +115,7 @@ export class UsuarioService {
   async update2FASettings(
     userId: string,
     data: { twoFactorSecret?: string; isTwoFactorEnabled?: boolean },
-  ) {
+  ): Promise<Usuario> {
     const usuario = await this.userRepository.preload({
       id: userId,
       ...data,
@@ -106,23 +128,70 @@ export class UsuarioService {
     return await this.userRepository.save(usuario);
   }
 
-  async updateLogout(usuario: Usuario) {
+  async updateLogout(usuario: Usuario): Promise<void> {
     await this.userRepository.update(usuario.id, {
       tokenVersion: usuario.tokenVersion + 1,
     });
   }
 
-  async findUserByName(name: string) {
-   try {  
-     const query = this.userRepository
+  async findUserByName(name: string): Promise<UsuarioConEventosDto | null> {
+    const usuario = await this.userRepository
       .createQueryBuilder('user')
       .leftJoinAndSelect('user.organizedEvents', 'eventos')
       .where('user.name = :name', { name })
       .getOne();
 
-    return query;
-  }catch(err){
-    console.log(err);
+    if (!usuario) {
+      return null;
+    }
+
+    return this.aUsuarioConEventosDto(usuario);
   }
-}
+
+  /** Forma única de exponer un usuario: nunca se devuelve la entidad cruda. */
+  private aUsuarioPublicoDto(usuario: Usuario): UsuarioPublicoDto {
+    return {
+      id: usuario.id,
+      name: usuario.name,
+      email: usuario.email,
+      isActive: usuario.isActive,
+    };
+  }
+
+  private aUsuarioConEventosDto(usuario: Usuario): UsuarioConEventosDto {
+    return {
+      ...this.aUsuarioPublicoDto(usuario),
+      organizedEvents: (usuario.organizedEvents ?? []).map((evento) =>
+        this.aEventoDto(evento, usuario),
+      ),
+    };
+  }
+
+  private aEventoDto(evento: Evento, organizer: Usuario): EventoPublicoDto {
+    return {
+      id: evento.id,
+      title: evento.title,
+      description: evento.description,
+      date: this.aFecha(evento.date),
+      location: evento.location,
+      capacity: evento.capacity,
+      availableSeats: evento.availableSeats,
+      createdAt: this.aFecha(evento.createdAt),
+      tags: evento.tags,
+      slug: evento.slug,
+      imagenes: (evento.imagenes ?? []).map((imagen) => ({
+        id: imagen.id,
+        url: imagen.url,
+      })),
+      organizer: {
+        id: organizer.id,
+        name: organizer.name,
+        email: organizer.email,
+      },
+    };
+  }
+
+  private aFecha(valor: Date | string): Date {
+    return valor instanceof Date ? valor : new Date(valor);
+  }
 }

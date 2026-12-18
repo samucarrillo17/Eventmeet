@@ -30,7 +30,7 @@ export class Usuario {
 
   // Relación: Eventos que este usuario ha organizado
   @OneToMany(() => Evento, (evento) => evento.organizer)
-  organizedEvents!: Event[];
+  organizedEvents!: Evento[];
 
   // Relación: Reservas que este usuario ha realizado
   @OneToMany(() => Reserva, (reserva) => reserva.user)

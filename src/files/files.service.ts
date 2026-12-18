@@ -13,7 +13,7 @@ export class FilesService {
       api_secret: this.configService.get('CLOUDINARY_API_SECRET'),
     });
   }
-  async uploadFileCloudinary(files: Express.Multer.File[]) {
+  async uploadFileCloudinary(files: Express.Multer.File[]): Promise<string[]> {
     
 
     if (!files || files.length === 0) {
@@ -24,7 +24,7 @@ export class FilesService {
 
     try {
 
-      const uploadPromises = files.map(async (file) => {
+      const uploadPromises: Promise<string>[] = files.map(async (file) => {
         const base64Image = `data:${file.mimetype};base64,${file.buffer.toString('base64')}`;
 
         const uploadResult = await cloudinary.uploader.upload(base64Image, {
@@ -35,7 +35,7 @@ export class FilesService {
       });
 
      
-      const urls = await Promise.all(uploadPromises);
+      const urls: string[] = await Promise.all(uploadPromises);
 
       return urls;
 

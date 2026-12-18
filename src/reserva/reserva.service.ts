@@ -15,6 +15,13 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { DECREMENT_CUPO_SCRIPT } from '../redis/scripts/decrement-cupo.lua';
 import { RedisService } from '../redis/redis.service';
+import { CrearReservaResponseDto } from './dto/crear-reserva-response.dto';
+import { MensajeDto } from './dto/mensaje.dto';
+import {
+  ProcessCancellationJobData,
+  ProcessReservationJobData,
+  ReservationJobData,
+} from './interfaces/reserva-job.interface';
 
 @Injectable()
 export class ReservaService {
@@ -23,10 +30,14 @@ export class ReservaService {
     private readonly reservaRepository: Repository<Reserva>,
     @InjectRepository(Evento)
     private readonly eventoRepository: Repository<Evento>,
-    @InjectQueue('reservations') private reservationsQueue: Queue,
+    @InjectQueue('reservations') private reservationsQueue: Queue<ReservationJobData>,
     private readonly redisService: RedisService,
   ) {}
-  async create(createReservaDto: CreateReservaDto, usuario: Usuario, eventId: string) {
+  async create(
+    createReservaDto: CreateReservaDto,
+    usuario: Usuario,
+    eventId: string,
+  ): Promise<CrearReservaResponseDto> {
     try {
       const { seatsCount } = createReservaDto;
       const key = `event:${eventId}`;
@@ -70,22 +81,19 @@ export class ReservaService {
       await this.reservaRepository.save(nuevaReserva);
 
       //Creamos el job en la cola de procesamiento
-      await this.reservationsQueue.add(
-        'process-reservation',
-        {
-          reservationId: nuevaReserva.id,
-          userId: usuario.id,
-          userEmail: usuario.email,
-          eventId: eventId,
-          seatsCount: seatsCount,
-        },
-        {
-          attempts: 3,
-          backoff: { type: 'exponential', delay: 1000 },
-          removeOnComplete: true,
-          removeOnFail: false,
-        },
-      );
+      const reservationJob: ProcessReservationJobData = {
+        reservationId: nuevaReserva.id,
+        userId: usuario.id,
+        userEmail: usuario.email,
+        eventId: eventId,
+        seatsCount: seatsCount,
+      };
+      await this.reservationsQueue.add('process-reservation', reservationJob, {
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 1000 },
+        removeOnComplete: true,
+        removeOnFail: false,
+      });
 
       return {
         message:
@@ -123,7 +131,7 @@ export class ReservaService {
     return `This action removes a #${id} reserva`;
   }
 
-  async cancelarReserva(id: string, usuario: Usuario) {
+  async cancelarReserva(id: string, usuario: Usuario): Promise<MensajeDto> {
    const reserva = await this.reservaRepository.findOne({
      where: {
        id: id,
@@ -147,25 +155,20 @@ export class ReservaService {
 
     
 
-    await this.reservationsQueue.add(
-      'process-cancellation',
-      {
-        reservationId: reserva.id,
-        eventId: reserva.event!.id,
-        seatsCount: reserva.seatsCount,
-        availableSeats: findEvent.availableSeats,
-        eventTitle: findEvent.title,
-      },
-      {
-        attempts: 3,
-        backoff: { type: 'exponential', delay: 1000 },
-        removeOnComplete: true,
-        removeOnFail: false,
-      },
-    );
-    
+    const cancellationJob: ProcessCancellationJobData = {
+      reservationId: reserva.id,
+      eventId: reserva.event!.id,
+      seatsCount: reserva.seatsCount,
+      availableSeats: findEvent.availableSeats,
+      eventTitle: findEvent.title,
+    };
+    await this.reservationsQueue.add('process-cancellation', cancellationJob, {
+      attempts: 3,
+      backoff: { type: 'exponential', delay: 1000 },
+      removeOnComplete: true,
+      removeOnFail: false,
+    });
 
-
-    return `Rerseva cancelada con éxito`;
+    return { message: 'Reserva cancelada con éxito' };
   }
 }

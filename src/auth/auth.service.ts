@@ -1,14 +1,24 @@
-import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  InternalServerErrorException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { LoginUserDto } from './dto/login-user.dto';
 import { JwtService } from '@nestjs/jwt';
 import { UsuarioService } from '../usuario/usuario.service';
-import { registerUserDto } from './dto/register-user.dto';
+import { RegisterUserDto } from './dto/register-user.dto';
 import * as bcrypt from 'bcrypt';
 import { JwtPayload } from './interfaces/jwt.interface';
-import {generateSecret, generateURI,verify } from 'otplib';
+import { generateSecret, generateURI, verify } from 'otplib';
 import { Usuario } from '../usuario/entities/usuario.entity';
 import * as qrcode from 'qrcode';
 import { TwoFactorCodeDto } from './dto/2faCode.dto';
+import { UsuarioAutenticadoDto } from './dto/usuario-autenticado.dto';
+import { LoginRequiere2FADto } from './dto/login-requiere-2fa.dto';
+import { Generar2FADto } from './dto/generar-2fa.dto';
+import { Autenticar2FADto } from './dto/autenticar-2fa.dto';
+import { MensajeDto } from './dto/mensaje.dto';
 
 @Injectable()
 export class AuthService {
@@ -17,86 +27,79 @@ export class AuthService {
     private readonly jwtService: JwtService,
   ) {}
 
-  async register(registerDto: registerUserDto) {
-    const nuevoUsuario = await this.usuarioService.create(registerDto);
-    const {
-      password,
-      tokenVersion,
-      twoFactorSecret,
-      isTwoFactorEnabled,
-      ...result
-    } = nuevoUsuario;
+  async register(registerDto: RegisterUserDto): Promise<UsuarioAutenticadoDto> {
+    await this.usuarioService.create(registerDto);
 
-    const token = this.getJwtToken({
-      id: nuevoUsuario.id,
-      email: nuevoUsuario.email,
-      tokenVersion: nuevoUsuario.tokenVersion,
-    });
+    const nuevoUsuario = await this.usuarioService.findUserByEmail(
+      registerDto.email,
+      { includeSecrets: true },
+    );
 
-    return {
-      ...result,
-      token,
-    };
+    if (!nuevoUsuario) {
+      throw new InternalServerErrorException('Error al crear el usuario');
+    }
+
+    return this.aUsuarioAutenticado(nuevoUsuario);
   }
 
-  async login(loginDto: LoginUserDto) {
+  async login(
+    loginDto: LoginUserDto,
+  ): Promise<UsuarioAutenticadoDto | LoginRequiere2FADto> {
     const { email, password } = loginDto;
     const existingUser = await this.usuarioService.findUserByEmail(email, {
       includeSecrets: true,
       includePassword: true,
     });
-    if (!existingUser ||!bcrypt.compareSync(password, existingUser.password)) {
+    if (!existingUser || !bcrypt.compareSync(password, existingUser.password)) {
       throw new UnauthorizedException('Credenciales inválidas');
     }
 
     if (existingUser.isTwoFactorEnabled) {
-        return {
-          message: 'Requiere la validacion de 2FA',
-          token: this.getJwtToken({
-            id: existingUser.id,
-            email: existingUser.email,
-            tokenVersion: existingUser.tokenVersion,
-            require2FA: true,
-          }),
-        }
+      return {
+        require2FA: true,
+        id: existingUser.id,
+        name: existingUser.name,
+        email: existingUser.email,
+        isActive: existingUser.isActive,
+        message: 'Requiere la validacion de 2FA',
+        token: this.getJwtToken({
+          id: existingUser.id,
+          email: existingUser.email,
+          tokenVersion: existingUser.tokenVersion,
+          require2FA: true,
+        }),
+      };
     }
 
-    const {password:_,tokenVersion,isTwoFactorEnabled,twoFactorSecret,isActive,...result} = existingUser;
-
-    return {
-      ...result,
-      token: this.getJwtToken({
-        id: existingUser.id,
-        email: existingUser.email,
-        tokenVersion: existingUser.tokenVersion,
-      }),
-    };
+    return this.aUsuarioAutenticado(existingUser);
   }
 
-  async generate2FA(usuario: Usuario) {
+  async generate2FA(usuario: Usuario): Promise<Generar2FADto> {
     const secret = generateSecret();
 
     await this.usuarioService.update2FASettings(usuario.id, {
       twoFactorSecret: secret,
     });
 
-  const uri = generateURI({
-    issuer: 'Eventify', 
-    label: usuario.email,       
-    secret,
-  });
+    const uri = generateURI({
+      issuer: 'Eventify',
+      label: usuario.email,
+      secret,
+    });
 
-  // 4. Convertir esa URI de texto en una imagen Base64 (Data URI)
-  const qrCodeImageUrl = await qrcode.toDataURL(uri);
+    // Convertimos la URI de texto en una imagen Base64 (Data URI)
+    const qrCode = await qrcode.toDataURL(uri);
 
-  // 5. Retornamos el QR en formato imagen y el secreto (por si quieren meterlo manual sin cámara)
-  return {
-    secret,
-    qrCode: qrCodeImageUrl,
-  };
+    return {
+      secret,
+      qrCode,
+    };
   }
 
-  async turnOn2FA(usuario: Usuario, twoFactorCodeDto: TwoFactorCodeDto) {
+  async turnOn2FA(
+    usuario: Usuario,
+    twoFactorCodeDto: TwoFactorCodeDto,
+  ): Promise<MensajeDto> {
     const { code } = twoFactorCodeDto;
     const user = await this.usuarioService.findUserByEmail(usuario.email, {
       includeSecrets: true,
@@ -121,7 +124,7 @@ export class AuthService {
       );
     }
 
-    // 3. Si es válido, ¡activamos el 2FA oficialmente en la base de datos!
+    // Si es válido, activamos el 2FA oficialmente en la base de datos
     await this.usuarioService.update2FASettings(usuario.id, {
       isTwoFactorEnabled: true,
     });
@@ -131,7 +134,10 @@ export class AuthService {
     };
   }
 
-  async authenticate2FA(usuario: Usuario, twoFactorCodeDto: TwoFactorCodeDto) {
+  async authenticate2FA(
+    usuario: Usuario,
+    twoFactorCodeDto: TwoFactorCodeDto,
+  ): Promise<Autenticar2FADto> {
     const { code } = twoFactorCodeDto;
     const user = await this.usuarioService.findUserByEmail(usuario.email, {
       includeSecrets: true,
@@ -156,23 +162,46 @@ export class AuthService {
 
     return {
       message: 'Autenticación de dos factores (2FA) confirmada con éxito',
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      isActive: user.isActive,
       token: this.getJwtToken({
         id: usuario.id,
         email: usuario.email,
         tokenVersion: usuario.tokenVersion,
       }),
-    }
+    };
   }
 
-  async logout(usuario: Usuario) {
+  async logout(usuario: Usuario): Promise<MensajeDto> {
     await this.usuarioService.updateLogout(usuario);
+
     return {
       message: 'Sesión cerrada con éxito',
-    }
+    };
   }
 
-  private getJwtToken(payload: JwtPayload) {
-    const token = this.jwtService.sign(payload);
-    return token;
+  /**
+   * Forma única de responder con un usuario autenticado (register y login).
+   * Se arma campo por campo: nunca se hace spread de la entidad para que
+   * password, tokenVersion, twoFactorSecret e isTwoFactorEnabled no se filtren.
+   */
+  private aUsuarioAutenticado(usuario: Usuario): UsuarioAutenticadoDto {
+    return {
+      id: usuario.id,
+      name: usuario.name,
+      email: usuario.email,
+      isActive: usuario.isActive,
+      token: this.getJwtToken({
+        id: usuario.id,
+        email: usuario.email,
+        tokenVersion: usuario.tokenVersion,
+      }),
+    };
+  }
+
+  private getJwtToken(payload: JwtPayload): string {
+    return this.jwtService.sign(payload);
   }
 }

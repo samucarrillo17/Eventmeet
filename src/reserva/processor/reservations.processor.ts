@@ -8,6 +8,11 @@ import { Evento } from '../../evento/entities/evento.entity';
 import { Resend } from 'resend';
 import { EmailService } from '../email/email.service';
 import { RedisService } from '../../redis/redis.service';
+import {
+  ProcessCancellationJobData,
+  ProcessReservationJobData,
+  ReservationJobData,
+} from '../interfaces/reserva-job.interface';
 
 @Processor('reservations')
 export class ReservationsProcessor extends WorkerHost {
@@ -22,16 +27,24 @@ export class ReservationsProcessor extends WorkerHost {
     super();
   }
 
-  async process(job: Job): Promise<any> {
+  async process(
+    job: Job<ReservationJobData>,
+  ): Promise<{ success: boolean } | undefined> {
     switch (job.name) {
       case 'process-reservation':
-        return await this.handleReservation(job);
+        return await this.handleReservation(
+          job as Job<ProcessReservationJobData>,
+        );
       case 'process-cancellation':
-        return await this.handleCancellation(job);
+        return await this.handleCancellation(
+          job as Job<ProcessCancellationJobData>,
+        );
     }
   }
 
-  private async handleReservation(job: Job) {
+  private async handleReservation(
+    job: Job<ProcessReservationJobData>,
+  ): Promise<{ success: boolean }> {
     const { reservationId, eventId, seatsCount } = job.data;
 
     // 1. Buscamos la información fresca de la reserva con sus relaciones
@@ -85,7 +98,9 @@ export class ReservationsProcessor extends WorkerHost {
     }
   }
 
-  private async handleCancellation(job: Job) {
+  private async handleCancellation(
+    job: Job<ProcessCancellationJobData>,
+  ): Promise<{ success: boolean }> {
     const { reservationId, eventId, seatsCount, availableSeats, eventTitle } =
       job.data;
 

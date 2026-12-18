@@ -8,53 +8,79 @@ import {
   Delete,
   UseGuards,
 } from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiOkResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { EventoService } from './evento.service';
 import { CreateEventoDto } from './dto/create-evento.dto';
 import { UpdateEventoDto } from './dto/update-evento.dto';
 import { AuthGuard } from '@nestjs/passport';
-import { Usuario } from '../usuario/entities/usuario.entity';
 import { GetUser } from '../auth/decorator/get-user.decorator';
 import { Verified2FAGuard } from '../auth/Guards/verified-2fa.guard';
+import { EventoPublicoDto } from './dto/evento-publico.dto';
+import { EventosListadoDto } from './dto/eventos-listado.dto';
+import { MensajeDto } from './dto/mensaje.dto';
 
+@ApiTags('Evento')
 @Controller('evento')
 export class EventoController {
   constructor(private readonly eventoService: EventoService) {}
 
   @Post()
   @UseGuards(AuthGuard(), Verified2FAGuard)
+  @ApiBearerAuth()
+  @ApiOkResponse({ type: EventoPublicoDto })
   create(
     @Body() createEventoDto: CreateEventoDto,
-    @GetUser('id',) usuario: Usuario,
-  ) {
-    return this.eventoService.create(createEventoDto, usuario);
+    @GetUser('id') usuarioId: string,
+  ): Promise<EventoPublicoDto> {
+    return this.eventoService.create(createEventoDto, usuarioId);
   }
 
   @Get()
-  findAll() {
+  @ApiOkResponse({ type: EventosListadoDto })
+  findAll(): Promise<EventosListadoDto> {
     return this.eventoService.findAll();
   }
 
   @Get('mis-eventos')
   @UseGuards(AuthGuard(), Verified2FAGuard)
-  findMyEvents(@GetUser('id') idUsuario: string) {
+  @ApiBearerAuth()
+  @ApiOkResponse({ type: EventoPublicoDto, isArray: true })
+  findMyEvents(@GetUser('id') idUsuario: string): Promise<EventoPublicoDto[]> {
     return this.eventoService.findMyEvents(idUsuario);
   }
 
   @Get(':term')
   @UseGuards(AuthGuard(), Verified2FAGuard)
-  findOne(@Param('term') term: string, @GetUser('id') idUsuario: string) {
+  @ApiBearerAuth()
+  @ApiOkResponse({ type: EventoPublicoDto, isArray: true })
+  findOne(
+    @Param('term') term: string,
+    @GetUser('id') idUsuario: string,
+  ): Promise<EventoPublicoDto[]> {
     return this.eventoService.findOne(term, idUsuario);
   }
 
   @Patch(':id')
   @UseGuards(AuthGuard(), Verified2FAGuard)
-  update(@Param('id') id: string, @Body() updateEventoDto: UpdateEventoDto, @GetUser('id') usuario: Usuario) {
-    return this.eventoService.update(id, updateEventoDto, usuario);
+  @ApiBearerAuth()
+  @ApiOkResponse({ type: EventoPublicoDto })
+  update(
+    @Param('id') id: string,
+    @Body() updateEventoDto: UpdateEventoDto,
+    @GetUser('id') usuarioId: string,
+  ): Promise<EventoPublicoDto> {
+    return this.eventoService.update(id, updateEventoDto, usuarioId);
   }
 
   @Delete(':id')
   @UseGuards(AuthGuard(), Verified2FAGuard)
-  remove(@Param('id') id: string) {
-    return this.eventoService.remove(+id);
+  @ApiBearerAuth()
+  @ApiOkResponse({ type: MensajeDto })
+  remove(@Param('id') id: string): Promise<MensajeDto> {
+    return this.eventoService.remove(id);
   }
 }
