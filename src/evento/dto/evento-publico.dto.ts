@@ -1,6 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { EventoImagenDto } from './evento-imagen.dto';
 import { OrganizadorEventoDto } from './organizador-evento.dto';
+import { CategoriaPublicaDto } from '../../categoria/dto/categoria-publica.dto';
 
 /** Evento sin la entidad completa: forma de todas las respuestas. */
 export class EventoPublicoDto {
@@ -28,8 +29,8 @@ export class EventoPublicoDto {
   @ApiProperty({ format: 'date-time' })
   createdAt!: Date;
 
-  @ApiProperty({ example: ['rock', 'concierto'], type: [String] })
-  tags!: string[];
+  @ApiProperty({ type: [CategoriaPublicaDto] })
+  categorias!: CategoriaPublicaDto[];
 
   @ApiProperty({ example: 'concierto-de-rock' })
   slug!: string;

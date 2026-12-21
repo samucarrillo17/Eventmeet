@@ -12,7 +12,6 @@ export interface ProcessCancellationJobData {
   reservationId: string;
   eventId: string;
   seatsCount: number;
-  availableSeats: number;
   eventTitle: string;
 }
 

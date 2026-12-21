@@ -213,6 +213,7 @@ export class AuthService {
       name: usuario.name,
       email: usuario.email,
       isActive: usuario.isActive,
+      isTwoFactorEnabled: usuario.isTwoFactorEnabled,
       token: this.getJwtToken({
         id: usuario.id,
         email: usuario.email,

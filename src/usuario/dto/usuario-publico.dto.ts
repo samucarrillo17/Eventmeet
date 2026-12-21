@@ -13,4 +13,7 @@ export class UsuarioPublicoDto {
 
   @ApiProperty({ example: true })
   isActive!: boolean;
+
+  @ApiProperty({ example: true })
+  isTwoFactorEnabled!: boolean;
 }

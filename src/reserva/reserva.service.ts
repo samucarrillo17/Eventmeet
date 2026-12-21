@@ -1,11 +1,13 @@
 import {
   BadRequestException,
+  Inject,
   Injectable,
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
+import { CACHE_MANAGER } from '@nestjs/cache-manager';
+import type { Cache } from 'cache-manager';
 import { CreateReservaDto } from './dto/create-reserva.dto';
-import { UpdateReservaDto } from './dto/update-reserva.dto';
 import { Usuario } from '../usuario/entities/usuario.entity';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Reserva } from './entities/reserva.entity';
@@ -17,6 +19,7 @@ import { DECREMENT_CUPO_SCRIPT } from '../redis/scripts/decrement-cupo.lua';
 import { RedisService } from '../redis/redis.service';
 import { CrearReservaResponseDto } from './dto/crear-reserva-response.dto';
 import { MensajeDto } from './dto/mensaje.dto';
+import { ReservaResponseDto } from './dto/reserva-response.dto';
 import {
   ProcessCancellationJobData,
   ProcessReservationJobData,
@@ -32,6 +35,8 @@ export class ReservaService {
     private readonly eventoRepository: Repository<Evento>,
     @InjectQueue('reservations') private reservationsQueue: Queue<ReservationJobData>,
     private readonly redisService: RedisService,
+    @Inject(CACHE_MANAGER)
+    private readonly cacheManager: Cache,
   ) {}
   async create(
     createReservaDto: CreateReservaDto,
@@ -71,7 +76,11 @@ export class ReservaService {
         throw new BadRequestException('No hay cupos disponibles');
       }
 
-      
+      // Los cupos ya bajaron en Redis: sin esto, el listado cacheado
+      // (`event:all` de EventoService.findAll) seguiría mostrando el
+      // número viejo hasta que venza su TTL.
+      await this.cacheManager.del('event:all');
+
       const nuevaReserva = this.reservaRepository.create({
         user: usuario,
         event: {id: eventId} as Evento,
@@ -89,6 +98,9 @@ export class ReservaService {
         seatsCount: seatsCount,
       };
       await this.reservationsQueue.add('process-reservation', reservationJob, {
+        // jobId determinístico: BullMQ deduplica un segundo encolado de la
+        // misma reserva en vez de crear un job duplicado.
+        jobId: `process-reservation-${nuevaReserva.id}`,
         attempts: 3,
         backoff: { type: 'exponential', delay: 1000 },
         removeOnComplete: true,
@@ -115,20 +127,56 @@ export class ReservaService {
     }
   }
 
-  findAll() {
-    return `This action returns all reserva`;
+  async findMyReservations(usuario: Usuario): Promise<ReservaResponseDto[]> {
+    const reservas = await this.reservaRepository.find({
+      where: { user: { id: usuario.id } },
+      relations: ['event'],
+      order: { createdAt: 'DESC' },
+    });
+
+    return reservas.map((reserva) => this.aReservaDto(reserva));
   }
 
-  findOne(id: number) {
-    return `This action returns a #${id} reserva`;
+  async findMyReservationById(
+    id: string,
+    usuario: Usuario,
+  ): Promise<ReservaResponseDto> {
+    const reserva = await this.reservaRepository.findOne({
+      where: {
+        id,
+        user: { id: usuario.id },
+      },
+      relations: ['event'],
+    });
+
+    if (!reserva) {
+      throw new NotFoundException(`Reserva con ID ${id} no encontrada`);
+    }
+
+    return this.aReservaDto(reserva);
   }
 
-  update(id: number, updateReservaDto: UpdateReservaDto) {
-    return `This action updates a #${id} reserva`;
+  /** Forma única de responder con una reserva: nunca se hace spread de la entidad. */
+  private aReservaDto(reserva: Reserva): ReservaResponseDto {
+    return {
+      id: reserva.id,
+      seatsCount: reserva.seatsCount,
+      status: reserva.status,
+      createdAt: this.aFecha(reserva.createdAt),
+      event: reserva.event
+        ? {
+            id: reserva.event.id,
+            title: reserva.event.title,
+            date: this.aFecha(reserva.event.date),
+            location: reserva.event.location,
+            slug: reserva.event.slug,
+          }
+        : null,
+    };
   }
 
-  remove(id: number) {
-    return `This action removes a #${id} reserva`;
+  private aFecha(valor: Date | string): Date {
+    return valor instanceof Date ? valor : new Date(valor);
   }
 
   async cancelarReserva(id: string, usuario: Usuario): Promise<MensajeDto> {
@@ -159,10 +207,10 @@ export class ReservaService {
       reservationId: reserva.id,
       eventId: reserva.event!.id,
       seatsCount: reserva.seatsCount,
-      availableSeats: findEvent.availableSeats,
       eventTitle: findEvent.title,
     };
     await this.reservationsQueue.add('process-cancellation', cancellationJob, {
+      jobId: `process-cancellation-${reserva.id}`,
       attempts: 3,
       backoff: { type: 'exponential', delay: 1000 },
       removeOnComplete: true,

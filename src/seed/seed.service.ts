@@ -6,7 +6,8 @@ import { Usuario } from '../usuario/entities/usuario.entity';
 import { Evento } from '../evento/entities/evento.entity';
 import { EventoImagenes } from '../evento/entities/evento-imagenes.entity';
 import { RedisService } from '../redis/redis.service';
-
+import { Categoria } from '../categoria/entities/categoria.entity';
+import { CATEGORIAS_SEED } from '../categoria/categorias-catalogo';
 
 @Injectable()
 export class SeedService {
@@ -19,6 +20,8 @@ export class SeedService {
     private readonly eventoRepository: Repository<Evento>,
     @InjectRepository(EventoImagenes)
     private readonly eventoImagenesRepository: Repository<EventoImagenes>,
+    @InjectRepository(Categoria)
+    private readonly categoriaRepository: Repository<Categoria>,
     private readonly redisService: RedisService,
   ) {}
 
@@ -26,10 +29,16 @@ export class SeedService {
     this.logger.log('🌱 Iniciando proceso de Seed masivo...');
 
     await this.limpiarTablas();
+    const categoriasGuardadas = await this.crearCategorias();
+    this.logger.log(`✅ ${categoriasGuardadas.length} categorías creadas.`);
     const usuariosGuardados = await this.crearUsuarios(10);
     this.logger.log(`✅ ${usuariosGuardados.length} usuarios creados.`);
 
-    const eventosGuardados = await this.crearEventos(usuariosGuardados, 500);
+    const eventosGuardados = await this.crearEventos(
+      usuariosGuardados,
+      categoriasGuardadas,
+      500,
+    );
     await this.poblarRedisConEventos(eventosGuardados);
 
     await this.crearImagenesParaEventos(eventosGuardados);
@@ -42,7 +51,13 @@ export class SeedService {
       'TRUNCATE TABLE evento_imagenes CASCADE',
     );
     await this.eventoRepository.query('TRUNCATE TABLE eventos CASCADE');
+    await this.categoriaRepository.query('TRUNCATE TABLE categorias CASCADE');
     await this.usuarioRepository.query('TRUNCATE TABLE usuarios CASCADE');
+  }
+
+  private async crearCategorias(): Promise<Categoria[]> {
+    const entidades = this.categoriaRepository.create(CATEGORIAS_SEED);
+    return await this.categoriaRepository.save(entidades);
   }
 
   private async crearUsuarios(cantidad: number): Promise<Usuario[]> {
@@ -63,6 +78,7 @@ export class SeedService {
 
   private async crearEventos(
     usuarios: Usuario[],
+    categorias: Categoria[],
     cantidad: number,
   ): Promise<Evento[]> {
     const eventos: Partial<Evento>[] = [];
@@ -83,6 +99,10 @@ export class SeedService {
         availableSeats: capacity, // Inicialmente lleno
         date: faker.date.future(),
         organizer: organizadorAzar,
+        categorias: faker.helpers.arrayElements(categorias, {
+          min: 1,
+          max: 2,
+        }),
       });
     }
 

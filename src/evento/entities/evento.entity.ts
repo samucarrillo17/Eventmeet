@@ -4,6 +4,8 @@ import {
   Column,
   ManyToOne,
   OneToMany,
+  ManyToMany,
+  JoinTable,
   CreateDateColumn,
   DeleteDateColumn,
   BeforeInsert,
@@ -12,6 +14,7 @@ import {
 import { Usuario } from '../../usuario/entities/usuario.entity';
 import { Reserva } from '../.././reserva/entities/reserva.entity';
 import { EventoImagenes } from './evento-imagenes.entity';
+import { Categoria } from '../../categoria/entities/categoria.entity';
 
 @Entity('eventos')
 export class Evento {
@@ -19,7 +22,7 @@ export class Evento {
   id!: string;
 
   @Column('text', {
-    unique: true
+    unique: true,
   })
   title!: string;
 
@@ -45,11 +48,14 @@ export class Evento {
   @DeleteDateColumn()
   deletedAt!: Date | null;
 
-  @Column('text', {
-    array: true,
-    default: [],
+  // Relación: Categorías predefinidas del catálogo (máx. 3, validado en DTO/servicio)
+  @ManyToMany(() => Categoria, (categoria) => categoria.eventos)
+  @JoinTable({
+    name: 'evento_categorias',
+    joinColumn: { name: 'eventoId', referencedColumnName: 'id' },
+    inverseJoinColumn: { name: 'categoriaId', referencedColumnName: 'id' },
   })
-  tags!: string[];
+  categorias!: Categoria[];
 
   @OneToMany(() => EventoImagenes, (eventoImage) => eventoImage.evento, {
     cascade: true,

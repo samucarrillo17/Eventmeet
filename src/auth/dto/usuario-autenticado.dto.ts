@@ -14,6 +14,9 @@ export class UsuarioAutenticadoDto {
   @ApiProperty({ example: true })
   isActive!: boolean;
 
+  @ApiProperty({ example: true })
+  isTwoFactorEnabled!: boolean;
+
   @ApiProperty({ example: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...' })
   token!: string;
 }

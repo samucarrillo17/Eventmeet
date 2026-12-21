@@ -10,6 +10,7 @@ import { AuthModule } from './auth/auth.module';
 import { FilesModule } from './files/files.module';
 import { RedisModule } from './redis/redis.module';
 import { SeedModule } from './seed/seed.module';
+import { CategoriaModule } from './categoria/categoria.module';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtAuthGuard } from './auth/Guards/jwt-auth.guard';
 
@@ -39,6 +40,8 @@ import { JwtAuthGuard } from './auth/Guards/jwt-auth.guard';
     UsuarioModule,
 
     EventoModule,
+
+    CategoriaModule,
 
     ReservaModule,
 

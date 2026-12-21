@@ -1,4 +1,13 @@
-import { IsArray, IsDate, IsNumber, IsOptional, IsPositive, IsString, Min } from "class-validator";
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsNumber,
+  IsOptional,
+  IsPositive,
+  IsString,
+  Min,
+} from 'class-validator';
 
 export class CreateEventoDto {
   @IsString()
@@ -23,10 +32,12 @@ export class CreateEventoDto {
   @IsOptional()
   imagenes!: string[];
 
+  /** Slugs del catálogo de categorías (ver GET /categorias): de 1 a 3. */
   @IsString({ each: true })
   @IsArray()
-  @IsOptional()
-  tags!: string[];
+  @ArrayMinSize(1)
+  @ArrayMaxSize(3)
+  categorias!: string[];
 
   @IsString()
   @IsOptional()

@@ -10,12 +10,14 @@ import { CacheModule } from '@nestjs/cache-manager';
 import { AuthModule } from '../auth/auth.module';
 import { createKeyv } from '@keyv/redis';
 import { RedisModule } from '../redis/redis.module';
+import { CategoriaModule } from '../categoria/categoria.module';
 
 
 @Module({
   imports: [
     PassportModule.register({ defaultStrategy: 'jwt' }),
     TypeOrmModule.forFeature([Evento, EventoImagenes]),
+    CategoriaModule,
     UsuarioModule,
     AuthModule,
 

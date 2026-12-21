@@ -15,6 +15,7 @@ import { UsuarioPublicoDto } from './dto/usuario-publico.dto';
 import { UsuarioConEventosDto } from './dto/usuario-con-eventos.dto';
 import { Evento } from '../evento/entities/evento.entity';
 import { EventoPublicoDto } from '../evento/dto/evento-publico.dto';
+import { aCategoriaPublicaDto } from '../categoria/dto/categoria-publica.dto';
 
 @Injectable()
 export class UsuarioService {
@@ -138,6 +139,7 @@ export class UsuarioService {
     const usuario = await this.userRepository
       .createQueryBuilder('user')
       .leftJoinAndSelect('user.organizedEvents', 'eventos')
+      .leftJoinAndSelect('eventos.categorias', 'categoria')
       .where('user.name = :name', { name })
       .getOne();
 
@@ -155,6 +157,7 @@ export class UsuarioService {
       name: usuario.name,
       email: usuario.email,
       isActive: usuario.isActive,
+      isTwoFactorEnabled: usuario.isTwoFactorEnabled,
     };
   }
 
@@ -177,7 +180,7 @@ export class UsuarioService {
       capacity: evento.capacity,
       availableSeats: evento.availableSeats,
       createdAt: this.aFecha(evento.createdAt),
-      tags: evento.tags,
+      categorias: (evento.categorias ?? []).map(aCategoriaPublicaDto),
       slug: evento.slug,
       imagenes: (evento.imagenes ?? []).map((imagen) => ({
         id: imagen.id,
