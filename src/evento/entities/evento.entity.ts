@@ -41,6 +41,18 @@ export class Evento {
   @Column('int')
   availableSeats!: number; // Este número bajará con cada reserva exitosa
 
+  /** Precio del evento; 0 = gratis. Decimal en BD, número en la API. */
+  @Column('decimal', {
+    precision: 10,
+    scale: 2,
+    default: 0,
+    transformer: {
+      from: (value: string | number) => Number(value),
+      to: (value: number) => value,
+    },
+  })
+  price!: number;
+
   @CreateDateColumn()
   createdAt!: Date;
 

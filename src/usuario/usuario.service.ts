@@ -179,6 +179,7 @@ export class UsuarioService {
       location: evento.location,
       capacity: evento.capacity,
       availableSeats: evento.availableSeats,
+      price: Number(evento.price ?? 0),
       createdAt: this.aFecha(evento.createdAt),
       categorias: (evento.categorias ?? []).map(aCategoriaPublicaDto),
       slug: evento.slug,

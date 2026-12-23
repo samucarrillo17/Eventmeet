@@ -20,6 +20,7 @@ import { AuthGuard } from '@nestjs/passport';
 import { GetUser } from '../auth/decorator/get-user.decorator';
 import { Verified2FAGuard } from '../auth/Guards/verified-2fa.guard';
 import { EventoPublicoDto } from './dto/evento-publico.dto';
+import { InscritoEventoDto } from './dto/inscrito-evento.dto';
 import { EventosListadoDto } from './dto/eventos-listado.dto';
 import { MensajeDto } from './dto/mensaje.dto';
 import { Public } from '../auth/decorator/public.decorator';
@@ -55,15 +56,22 @@ export class EventoController {
     return this.eventoService.findMyEvents(idUsuario);
   }
 
-  @Get(':term')
+  @Get(':id/inscritos')
   @UseGuards(AuthGuard(), Verified2FAGuard)
   @ApiBearerAuth()
-  @ApiOkResponse({ type: EventoPublicoDto, isArray: true })
-  findOne(
-    @Param('term') term: string,
+  @ApiOkResponse({ type: InscritoEventoDto, isArray: true })
+  findInscritos(
+    @Param('id') id: string,
     @GetUser('id') idUsuario: string,
-  ): Promise<EventoPublicoDto[]> {
-    return this.eventoService.findOne(term, idUsuario);
+  ): Promise<InscritoEventoDto[]> {
+    return this.eventoService.findInscritos(id, idUsuario);
+  }
+
+  @Get(':term')
+  @Public()
+  @ApiOkResponse({ type: EventoPublicoDto, isArray: true })
+  findOne(@Param('term') term: string): Promise<EventoPublicoDto[]> {
+    return this.eventoService.findOne(term);
   }
 
   @Patch(':id')

@@ -26,6 +26,9 @@ export class EventoPublicoDto {
   @ApiProperty({ example: 100 })
   availableSeats!: number;
 
+  @ApiProperty({ example: 25000, description: 'Precio del evento; 0 = gratis' })
+  price!: number;
+
   @ApiProperty({ format: 'date-time' })
   createdAt!: Date;
 

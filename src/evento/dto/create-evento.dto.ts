@@ -27,6 +27,12 @@ export class CreateEventoDto {
   @IsPositive()
   capacity!: number;
 
+  /** Precio del evento; omitir o 0 = gratis. */
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  price?: number;
+
   @IsString({ each: true })
   @IsArray()
   @IsOptional()

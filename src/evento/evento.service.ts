@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Inject,
   Injectable,
   InternalServerErrorException,
@@ -18,6 +19,7 @@ import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
 import { RedisService } from '../redis/redis.service';
 import { EventoPublicoDto } from './dto/evento-publico.dto';
+import { InscritoEventoDto } from './dto/inscrito-evento.dto';
 import { EventosListadoDto } from './dto/eventos-listado.dto';
 import { OrganizadorEventoDto } from './dto/organizador-evento.dto';
 import { MensajeDto } from './dto/mensaje.dto';
@@ -65,6 +67,7 @@ export class EventoService {
 
       const evento = this.eventoRepository.create({
         ...res,
+        price: createEventoDto.price ?? 0,
         categorias,
         imagenes: imagenEntities,
         organizer: { id: usuarioId },
@@ -99,23 +102,86 @@ export class EventoService {
     return eventos.map((evento) => this.aEventoDto(evento));
   }
 
-  async findOne(term: string, idUsuario: string): Promise<EventoPublicoDto[]> {
+  /**
+   * Búsqueda global (pública): por ID si `term` es UUID; si no, parcial e
+   * insensible a mayúsculas por título, descripción, lugar, slug y
+   * categoría (slug o nombre). Siempre devuelve un array.
+   */
+  async findOne(term: string): Promise<EventoPublicoDto[]> {
     const eventoBuilder = this.eventoRepository.createQueryBuilder('evento');
     eventoBuilder.leftJoinAndSelect('evento.organizer', 'usuario');
     eventoBuilder.leftJoinAndSelect('evento.imagenes', 'imagen');
     eventoBuilder.leftJoinAndSelect('evento.categorias', 'categoria');
-    eventoBuilder.where('usuario.id = :id', { id: idUsuario });
-    eventoBuilder.andWhere(
-      'evento.title = :title OR evento.description = :description',
-      {
-        title: `%${term}%`,
-        description: `%${term}%`,
-      },
-    );
+
+    const esUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        term,
+      );
+
+    if (esUuid) {
+      eventoBuilder.where('evento.id = :term', { term });
+    } else {
+      const buscado = `%${term.replace(/[\\%_]/g, '\\$&')}%`;
+      eventoBuilder.where(
+        `evento.title ILIKE :term
+          OR evento.description ILIKE :term
+          OR evento.location ILIKE :term
+          OR evento.slug ILIKE :term
+          OR categoria.slug ILIKE :term
+          OR categoria.nombre ILIKE :term`,
+        { term: buscado },
+      );
+    }
+
+    eventoBuilder.orderBy('evento.date', 'DESC');
 
     const eventos = await eventoBuilder.getMany();
 
     return eventos.map((evento) => this.aEventoDto(evento));
+  }
+
+  /** Inscritos confirmados de un evento; solo su organizador puede verlos. */
+  async findInscritos(
+    idEvento: string,
+    idUsuario: string,
+  ): Promise<InscritoEventoDto[]> {
+    const evento = await this.eventoRepository.findOne({
+      where: { id: idEvento },
+      relations: { organizer: true },
+    });
+
+    if (!evento) {
+      throw new NotFoundException(
+        `Evento con id ${idEvento} no encontrado`,
+      );
+    }
+
+    if (evento.organizer.id !== idUsuario) {
+      throw new ForbiddenException(
+        'Solo el organizador puede ver los inscritos de este evento',
+      );
+    }
+
+    const eventoConReservas = await this.eventoRepository
+      .createQueryBuilder('evento')
+      .innerJoinAndSelect('evento.reservations', 'reserva')
+      .innerJoinAndSelect('reserva.user', 'usuario')
+      .where('evento.id = :id', { id: idEvento })
+      .andWhere('reserva.status = :status', { status: 'CONFIRMED' })
+      .orderBy('reserva.createdAt', 'DESC')
+      .getOne();
+
+    return (eventoConReservas?.reservations ?? []).map((reserva) => ({
+      reservaId: reserva.id,
+      user: {
+        id: reserva.user.id,
+        name: reserva.user.name,
+        email: reserva.user.email,
+      },
+      seatsCount: reserva.seatsCount,
+      status: reserva.status,
+      createdAt: reserva.createdAt,
+    }));
   }
 
   async findAll(): Promise<EventosListadoDto> {
@@ -247,6 +313,7 @@ export class EventoService {
       location: evento.location,
       capacity: evento.capacity,
       availableSeats: evento.availableSeats,
+      price: Number(evento.price ?? 0),
       createdAt: this.aFecha(evento.createdAt),
       categorias: (evento.categorias ?? []).map(aCategoriaPublicaDto),
       slug: evento.slug,
@@ -275,6 +342,8 @@ export class EventoService {
       total: listado.total,
       eventos: listado.eventos.map((evento) => ({
         ...evento,
+        // Cachés previas a `price` no traen el campo: 0 = gratis.
+        price: Number(evento.price ?? 0),
         date: this.aFecha(evento.date),
         createdAt: this.aFecha(evento.createdAt),
       })),
